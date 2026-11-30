@@ -46,7 +46,13 @@ fn select_combobox(
         match crate::actions::ax_helpers::set_ax_value_coerced(element, value, deadline) {
             Ok(()) => match verify_value(element, value, deadline) {
                 Ok(verified) => return Ok(verified),
-                Err(error) if should_fallback_after_value_verification(&error, policy) => {
+                Err(error)
+                    if should_fallback_after_value_verification(
+                        &error,
+                        policy,
+                        crate::tree::web_content::is_inside_web_area(element, deadline),
+                    ) =>
+                {
                     return crate::actions::select::select_menu::select_from_menu(
                         element, value, policy, deadline,
                     )
@@ -63,12 +69,15 @@ fn select_combobox(
 }
 
 /// Headless keeps the verification failure of a completed write instead of
-/// opening the menu, which would show it over the user's window.
+/// opening the menu, which would show it over the user's window. A web page
+/// is the exception: Chromium and WebKit accept a value written to a page's
+/// list and drop it, so its own menu is the only headless way to choose.
 fn should_fallback_after_value_verification(
     error: &AdapterError,
     policy: InteractionPolicy,
+    web_content: bool,
 ) -> bool {
-    policy.allow_focus_steal
+    (policy.allow_focus_steal || web_content)
         && error.code == ErrorCode::ActionFailed
         && error
             .details
@@ -155,14 +164,20 @@ mod tests {
             "kind": "selected_value_not_observed",
         }));
         let headed = agent_desktop_core::InteractionPolicy::headed();
-        assert!(should_fallback_after_value_verification(&error, headed));
+        let headless = agent_desktop_core::InteractionPolicy::headless();
+        assert!(should_fallback_after_value_verification(
+            &error, headed, false
+        ));
         assert!(!should_fallback_after_value_verification(
-            &error,
-            agent_desktop_core::InteractionPolicy::headless()
+            &error, headless, false
+        ));
+        assert!(should_fallback_after_value_verification(
+            &error, headless, true
         ));
         assert!(!should_fallback_after_value_verification(
             &AdapterError::timeout("verification timed out"),
-            headed
+            headed,
+            true
         ));
     }
 }

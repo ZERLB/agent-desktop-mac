@@ -15,7 +15,16 @@ pub(crate) fn select_from_menu(
     policy: InteractionPolicy,
     deadline: Deadline,
 ) -> Result<bool, AdapterError> {
-    crate::actions::background_effect::require(policy, Effect::FocusSteal, "select", "shows_menu")?;
+    let web_control =
+        crate::tree::web_content::is_inside_web_area(element, deadline).then_some(element);
+    if web_control.is_none() {
+        crate::actions::background_effect::require(
+            policy,
+            Effect::FocusSteal,
+            "select",
+            "shows_menu",
+        )?;
+    }
     let pid = require_pid(element, deadline)?;
     let identity = require_identity(pid)?;
     let needs_opening = needs_opening(
@@ -31,8 +40,6 @@ pub(crate) fn select_from_menu(
         .with_disposition(DeliverySemantics::not_delivered())
         .with_suggestion("Use click to open the control, then snapshot the menu."));
     }
-    let web_control =
-        crate::tree::web_content::is_inside_web_area(element, deadline).then_some(element);
     let result = select_open_menu_item(pid, identity, value, web_control, deadline);
     match result {
         Ok(_) if exposes_value => {
