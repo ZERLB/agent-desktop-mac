@@ -1,5 +1,4 @@
 use agent_desktop_core::{AdapterError, Deadline};
-use std::time::Instant;
 
 use super::select_search::SelectSearch;
 use crate::tree::AXElement;
@@ -17,7 +16,7 @@ pub(super) fn open_list_item(
     value: &str,
     deadline: Deadline,
 ) -> Result<Option<AXElement>, AdapterError> {
-    let instant = crate::tree::locator_deadline::from_operation(deadline)?;
+    let instant = crate::tree::locator_deadline::remaining(deadline).map(|_| deadline)?;
     let linked = crate::tree::surface_read::elements(control, "AXLinkedUIElements", instant)
         .unwrap_or_default();
     if let Some(item) = linked
@@ -48,7 +47,7 @@ fn named_item(list: &AXElement, value: &str, deadline: Deadline) -> Option<AXEle
         .flatten()
 }
 
-fn lists_under(root: &AXElement, instant: Instant) -> Vec<AXElement> {
+fn lists_under(root: &AXElement, instant: Deadline) -> Vec<AXElement> {
     let mut lists = Vec::new();
     let mut level = vec![root.clone()];
     let mut seen = 0_usize;
@@ -83,7 +82,7 @@ fn is_list_role(role: &str) -> bool {
     LIST_ROLES.contains(&role)
 }
 
-fn parent(element: &AXElement, instant: Instant) -> Option<AXElement> {
+fn parent(element: &AXElement, instant: Deadline) -> Option<AXElement> {
     crate::tree::surface_read::element(element, "AXParent", instant)
         .ok()
         .flatten()

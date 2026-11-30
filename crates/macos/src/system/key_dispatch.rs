@@ -2,18 +2,17 @@ use agent_desktop_core::{
     ActionResult, ActionStep, AdapterError, Deadline, DeliverySemantics, ErrorCode,
     InteractionPolicy, KeyCombo, ProcessIdentity, StepMechanism, WindowInfo,
 };
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use crate::system::window::person_front::{self, Patience, PersonFront};
+use crate::system::escape_popup::{CANCEL, cancel_surface};
 use crate::tree::AXElement;
-
-const SHORTCUT_PATIENCE: Patience = Patience {
-    window_looks: 12,
-    app_looks: 30,
-};
 
 #[path = "key_dispatch_menu.rs"]
 mod menu;
+#[path = "key_dispatch_person.rs"]
+mod person;
+
+use person::{focused_or_awake, keep_person_in_front, person_front, wake_for_shortcut};
 
 pub(crate) fn press_for_app_impl(
     process: ProcessIdentity,
@@ -29,34 +28,6 @@ pub(crate) fn press_for_app_impl(
     keep_person_in_front(front, result)
 }
 
-/// A headless shortcut can open a new window, which comes up in front of the
-/// window the person is using in that application, or brings a background
-/// application forward with it.
-fn person_front(
-    process: &ProcessIdentity,
-    combo: &KeyCombo,
-    policy: InteractionPolicy,
-    deadline: Deadline,
-) -> Option<PersonFront> {
-    if policy.allow_focus_steal || !is_shortcut(combo) {
-        return None;
-    }
-    let pid = crate::system::process::process_identity::require_core(process)
-        .ok()?
-        .pid();
-    Some(person_front::watch(pid, SHORTCUT_PATIENCE, deadline))
-}
-
-fn keep_person_in_front(
-    front: Option<PersonFront>,
-    result: Result<ActionResult, AdapterError>,
-) -> Result<ActionResult, AdapterError> {
-    match front {
-        Some(front) => front.keep(SHORTCUT_PATIENCE, result),
-        None => result,
-    }
-}
-
 fn deliver(
     process: ProcessIdentity,
     combo: &KeyCombo,
@@ -65,53 +36,6 @@ fn deliver(
 ) -> Result<ActionResult, AdapterError> {
     press_for_app(process, combo, policy, deadline)
         .map_err(|error| crate::actions::DeliveryTracker::default().annotate(error))
-}
-
-/// A background application leaves a shortcut unhandled for seconds, or drops
-/// it, though it takes plain keys at once, so a headless shortcut is sent
-/// while the application handles keys as the active one does.
-fn wake_for_shortcut(
-    process: &ProcessIdentity,
-    combo: &KeyCombo,
-    policy: InteractionPolicy,
-    deadline: Deadline,
-) -> Option<crate::system::window::window_key::KeyboardClaim> {
-    if policy.allow_focus_steal || !is_shortcut(combo) {
-        return None;
-    }
-    let pid = crate::system::process::process_identity::require_core(process)
-        .ok()?
-        .pid();
-    crate::system::window::window_key::wake(pid, deadline)
-}
-
-/// A background application whose web runtime focuses nothing until it is
-/// awake reports no focused element, so a headless key that finds none wakes
-/// the application and looks again before it gives up.
-fn focused_or_awake(
-    app: &AXElement,
-    pid: i32,
-    policy: InteractionPolicy,
-    deadline: Deadline,
-) -> Result<Option<crate::system::window::window_key::KeyboardClaim>, AdapterError> {
-    let Err(error) = require_focused_element(app, policy, deadline) else {
-        return Ok(None);
-    };
-    if policy.allow_focus_steal {
-        return Err(error);
-    }
-    let Some(awake) = crate::system::window::window_key::wake(pid, deadline) else {
-        return Err(error);
-    };
-    require_focused_element(app, policy, deadline)?;
-    Ok(Some(awake))
-}
-
-fn is_shortcut(combo: &KeyCombo) -> bool {
-    combo
-        .modifiers
-        .iter()
-        .any(|modifier| !matches!(modifier, agent_desktop_core::Modifier::Shift))
 }
 
 /// Sends `combo` to the process that owns `window` while that window holds the
@@ -198,12 +122,18 @@ fn press_for_app(
         }
     }
     if let Some(action) = simple_key_action(combo)
-        && try_simple_key_action(&app, action, deadline)?
+        && let Some(step) = deliver_semantic_key(identity, &app, action, deadline)?
     {
-        return post_delivery_process_result(&process, semantic_step(action));
+        return post_delivery_process_result(&process, step);
     }
 
     crate::input::keyboard::keyboard_map::key_name_to_code(&combo.key)?;
+    if chord_needs_frontmost(combo, policy) {
+        let frontmost = crate::system::focus::is_app_frontmost(pid, deadline)?;
+        if let Some(refusal) = background_chord_refusal(combo, frontmost) {
+            return Err(refusal);
+        }
+    }
     if policy.allow_focus_steal {
         crate::system::process::process_identity::require_core(&process)?;
         crate::system::focus::verify_app_focused(pid, deadline)?;
@@ -220,6 +150,42 @@ fn press_for_app(
     )
 }
 
+/// A key equivalent such as cmd+s is matched by the active application's menu
+/// bar, so a chord posted to a background process is dispatched but never
+/// acted on. Headed delivery verifies the frontmost application itself.
+fn chord_needs_frontmost(combo: &KeyCombo, policy: InteractionPolicy) -> bool {
+    !policy.allow_focus_steal
+        && combo
+            .modifiers
+            .iter()
+            .any(|modifier| !matches!(modifier, agent_desktop_core::Modifier::Shift))
+}
+
+fn background_chord_refusal(combo: &KeyCombo, frontmost: bool) -> Option<AdapterError> {
+    if frontmost {
+        return None;
+    }
+    Some(
+        AdapterError::new(
+            ErrorCode::ActionFailed,
+            format!(
+                "The target application is not frontmost, so the {} chord would not reach its menu shortcuts and no key was sent",
+                combo.key
+            ),
+        )
+        .with_details(serde_json::json!({
+            "check": "process_focus",
+            "cause": "background_chord",
+            "physical_delivery_started": false,
+        }))
+        .with_suggestion(format!(
+            "Bring the application to the front yourself, or use the menu item through a semantic route. {}",
+            agent_desktop_core::headed_mode_suggestion("brings the application to the foreground before sending keys")
+        ))
+        .with_disposition(DeliverySemantics::not_delivered()),
+    )
+}
+
 fn semantic_step(label: &'static str) -> ActionStep {
     ActionStep::succeeded(label)
         .with_mechanism(StepMechanism::SemanticApi)
@@ -232,21 +198,116 @@ fn post_delivery_process_result(
 ) -> Result<ActionResult, AdapterError> {
     crate::system::process::process_identity::require_core(process)
         .map_err(|error| error.with_disposition(DeliverySemantics::delivered_unverified()))?;
-    Ok(ActionResult::delivered_unverified("press_key").with_steps(vec![step]))
+    let verified = step.verified == Some(true);
+    let result = ActionResult::delivered_unverified("press_key").with_steps(vec![step]);
+    Ok(if verified {
+        result.with_verified_delivery()
+    } else {
+        result
+    })
 }
 
-fn try_simple_key_action(
+/// Where a key without modifiers lands as an accessibility action.
+#[derive(Debug, PartialEq, Eq)]
+enum SemanticKeyTarget<T> {
+    /// The focus holder advertises the action the key stands for.
+    FocusHolder(T),
+    /// Escape while no focus holder takes it and the application shows a menu
+    /// or a popover: the surface the key would close.
+    OpenSurface(T),
+}
+
+/// The states in the order they are tried: the focus holder, then, for
+/// Escape only, the open surface. `Ok(None)` leaves the key its event route,
+/// while a failed surface read propagates instead of reading as absent.
+fn choose_key_target<T>(
+    focus_holder: Option<T>,
+    action: &str,
+    open_surface: impl FnOnce() -> Result<Option<T>, AdapterError>,
+) -> Result<Option<SemanticKeyTarget<T>>, AdapterError> {
+    if let Some(holder) = focus_holder {
+        return Ok(Some(SemanticKeyTarget::FocusHolder(holder)));
+    }
+    if action != CANCEL {
+        return Ok(None);
+    }
+    Ok(open_surface()?.map(SemanticKeyTarget::OpenSurface))
+}
+
+fn semantic_key_target(
+    identity: crate::system::process::process_identity::ProcessIdentity,
     app: &AXElement,
     action: &str,
     deadline: Deadline,
-) -> Result<bool, AdapterError> {
-    let Some(focused) = focused_element(app, deadline)? else {
-        return Ok(false);
-    };
-    if crate::actions::ax_helpers::advertises_action(&focused, action, deadline) != Some(true) {
-        return Ok(false);
+) -> Result<Option<SemanticKeyTarget<AXElement>>, AdapterError> {
+    let focus_holder = focused_element(app, deadline)?.filter(|focused| {
+        crate::actions::ax_helpers::advertises_action(focused, action, deadline) == Some(true)
+    });
+    choose_key_target(focus_holder, action, || {
+        open_transient_surface(identity, deadline)
+    })
+}
+
+const ESCAPE_SURFACE_PROBE_BUDGET: std::time::Duration = std::time::Duration::from_millis(500);
+
+fn classify_surface_probe<T>(
+    result: Result<Option<T>, AdapterError>,
+    caller_deadline: Deadline,
+) -> Result<Option<T>, AdapterError> {
+    match result {
+        Ok(surface) => Ok(surface),
+        Err(error)
+            if crate::tree::app_menu::is_surface_search_limit(&error)
+                || (error.code == ErrorCode::Timeout && !caller_deadline.is_expired()) =>
+        {
+            Ok(None)
+        }
+        Err(error) => Err(error),
     }
-    crate::actions::ax_helpers::try_ax_action_or_err(&focused, action, deadline)
+}
+
+/// The menu or popover the application shows. A bounded probe that reaches its
+/// node limit or its own sub-budget timeout while the caller's deadline still
+/// has time left falls back to the key's event route; every other read failure,
+/// including a changed process generation or an expired caller deadline,
+/// propagates.
+fn open_transient_surface(
+    identity: crate::system::process::process_identity::ProcessIdentity,
+    deadline: Deadline,
+) -> Result<Option<AXElement>, AdapterError> {
+    let probe_deadline = deadline.capped(ESCAPE_SURFACE_PROBE_BUDGET);
+    classify_surface_probe(
+        crate::tree::surfaces::transient_surface_for_process(identity, probe_deadline),
+        deadline,
+    )
+}
+
+/// Performs the action on the target the key reaches. The process generation is
+/// revalidated immediately before the action, and an open surface must belong to
+/// that process. A closed surface is verified by reading that it is gone.
+fn deliver_semantic_key(
+    identity: crate::system::process::process_identity::ProcessIdentity,
+    app: &AXElement,
+    action: &'static str,
+    deadline: Deadline,
+) -> Result<Option<ActionStep>, AdapterError> {
+    let Some(target) = semantic_key_target(identity, app, action, deadline)? else {
+        return Ok(None);
+    };
+    match &target {
+        SemanticKeyTarget::FocusHolder(element) => {
+            crate::tree::app_menu::require_generation(identity).map_err(not_delivered)?;
+            if !crate::actions::ax_helpers::try_ax_action_or_err(element, action, deadline)? {
+                return Ok(None);
+            }
+            Ok(Some(semantic_step(action)))
+        }
+        SemanticKeyTarget::OpenSurface(element) => cancel_surface(identity, element, deadline),
+    }
+}
+
+fn not_delivered(error: AdapterError) -> AdapterError {
+    error.with_disposition(DeliverySemantics::not_delivered())
 }
 
 fn uses_menu_shortcut(combo: &KeyCombo, policy: InteractionPolicy) -> bool {
@@ -259,7 +320,7 @@ fn simple_key_action(combo: &KeyCombo) -> Option<&'static str> {
     }
     match combo.key.as_str() {
         "return" | "enter" => Some("AXConfirm"),
-        "escape" | "esc" => Some("AXCancel"),
+        "escape" | "esc" => Some(CANCEL),
         _ => None,
     }
 }
@@ -269,12 +330,18 @@ fn no_focused_element_error(policy: InteractionPolicy) -> AdapterError {
         ErrorCode::ActionFailed,
         "Application has no verified focused element for keyboard delivery",
     )
-    .with_details(serde_json::json!({ "physical_delivery_started": false }))
+    .with_details(serde_json::json!({
+        "check": "process_focus",
+        "physical_delivery_started": false,
+    }))
+    .with_disposition(DeliverySemantics::not_delivered())
     .with_suggestion(if policy.allow_focus_steal {
-        "Ensure the target field has keyboard focus before retrying, or run the menu command without keys: find the item with 'snapshot --app <app> --surface menubar' and click its ref."
+        "Ensure the target field has keyboard focus before retrying, or run the menu command without keys: find the item with 'snapshot --app <app> --surface menubar' and click its ref.".to_owned()
     } else {
-        "Retry with --headed so the app can take focus, or run the menu command without \
-         keys: find the item with 'snapshot --app <app> --surface menubar' and click its ref."
+        format!(
+            "{} A headless alternative is to run the menu command without keys: find the item with 'snapshot --app <app> --surface menubar' and click its ref.",
+            agent_desktop_core::headed_mode_suggestion("lets the app take focus before sending keys")
+        )
     })
 }
 
@@ -283,18 +350,18 @@ fn require_focused_element(
     policy: InteractionPolicy,
     deadline: Deadline,
 ) -> Result<AXElement, AdapterError> {
-    let local_deadline = local_deadline(deadline, Duration::from_millis(500))?;
-    loop {
-        if let Some(focused) = focused_element(app, deadline)? {
-            return Ok(focused);
-        }
-        deadline.ensure_remaining()?;
-        if Instant::now() >= local_deadline {
-            return Err(no_focused_element_error(policy));
-        }
-        let pause = deadline.remaining_slice(Duration::from_millis(5))?;
-        std::thread::sleep(pause.min(Duration::from_millis(5)));
+    let read = || focused_element(app, deadline);
+    let found = deadline.poll_until(
+        Duration::from_millis(500),
+        Duration::from_millis(5),
+        read,
+        |read| !matches!(read, Ok(None)),
+    )?;
+    if let Some(focused) = found {
+        return Ok(focused);
     }
+    deadline.ensure_remaining()?;
+    Err(no_focused_element_error(policy))
 }
 
 fn focused_element(app: &AXElement, deadline: Deadline) -> Result<Option<AXElement>, AdapterError> {
@@ -312,13 +379,6 @@ fn element_attribute(
     result.map_err(|error| read_error(attribute, error))
 }
 
-fn local_deadline(deadline: Deadline, maximum: Duration) -> Result<Instant, AdapterError> {
-    let remaining = deadline.remaining_slice(maximum)?;
-    Instant::now()
-        .checked_add(remaining)
-        .ok_or_else(|| AdapterError::new(ErrorCode::InvalidArgs, "Deadline is out of range"))
-}
-
 fn read_error(attribute: &str, error: i32) -> AdapterError {
     AdapterError::new(
         if error == accessibility_sys::kAXErrorCannotComplete {
@@ -333,16 +393,6 @@ fn read_error(attribute: &str, error: i32) -> AdapterError {
         format!("Accessibility read failed for {attribute} during key dispatch"),
     )
     .with_details(serde_json::json!({ "attribute": attribute, "ax_error": error }))
-}
-
-#[cfg(not(target_os = "macos"))]
-pub(crate) fn press_for_app_impl(
-    _process: ProcessIdentity,
-    _combo: &KeyCombo,
-    _policy: InteractionPolicy,
-    _deadline: Deadline,
-) -> Result<ActionResult, AdapterError> {
-    Err(AdapterError::not_supported("press_for_app"))
 }
 
 #[cfg(test)]

@@ -46,9 +46,7 @@ fn custom_actions(
 ) -> Vec<String> {
     let mut usage = crate::tree::observation_usage::ObservationUsage::with_defaults();
     crate::tree::properties::capabilities::copy_action_names_with_status(
-        element,
-        std::time::Instant::now() + deadline.remaining(),
-        &mut usage,
+        element, deadline, &mut usage,
     )
     .value
     .unwrap_or_default()

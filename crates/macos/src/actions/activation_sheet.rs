@@ -16,7 +16,9 @@ impl OwnedSheet {
         if action != "AXOpen" {
             return None;
         }
-        let end = crate::tree::locator_deadline::from_operation(deadline).ok()?;
+        let end = crate::tree::locator_deadline::remaining(deadline)
+            .map(|_| deadline)
+            .ok()?;
         Self::capture_with(
             element,
             |current| surface_read::string(current, "AXRole", end).ok().flatten(),
@@ -57,7 +59,7 @@ impl OwnedSheet {
     }
 
     pub(crate) fn closed(&self, deadline: Deadline) -> bool {
-        let Ok(end) = crate::tree::locator_deadline::from_operation(deadline) else {
+        let Ok(end) = crate::tree::locator_deadline::remaining(deadline).map(|_| deadline) else {
             return false;
         };
         self.closed_with(|owner| surface_read::elements(owner, "AXChildren", end).ok())

@@ -8,9 +8,13 @@ const MAX_SCROLL_AMOUNT: u32 = 1_000;
 const VALUE_SHIFT_STEP: std::time::Duration = std::time::Duration::from_millis(40);
 const VALUE_SHIFT_ATTEMPTS: u32 = 8;
 
-/// Scrolls through the element's published scroll mechanism and, for web
-/// content that publishes none, through arrow keys sent to the key window
-/// that holds it.
+/// Headless scroll moves a scroll bar and never performs the page actions an
+/// `AXScrollArea` advertises: in Finder and in a System Settings pane,
+/// `AXScrollDownByPage` moves the content one page toward the top and
+/// `AXScrollUpByPage` one page toward the bottom, while the call returns
+/// -25205 or -25204. Web content that publishes no scroll bar is scrolled
+/// through its container, or through arrow keys sent to the key window that
+/// holds it.
 pub(crate) fn ax_scroll(
     element: &AXElement,
     direction: &Direction,
@@ -75,24 +79,22 @@ fn semantic_scroll(
             return Ok(Some((StepMechanism::SemanticApi, false)));
         }
     }
-    if perform_repeated_action(target, page_action(direction), amount, deadline)? {
-        return Ok(Some((StepMechanism::SemanticApi, false)));
-    }
     Ok(None)
 }
 
 fn inert_scroll_error() -> AdapterError {
     AdapterError::new(
         ErrorCode::ActionNotSupported,
-        "No scroll mechanism moved this element's content",
+        "Element advertises Scroll but no scroll mechanism moved its content",
     )
     .with_details(serde_json::json!({
         "kind": "scroll_advertised_but_inert",
     }))
-    .with_suggestion(
-        "The application publishes no working scroll action here. Try the parent container, \
-         run 'scroll-to' on the element you want to see, or use '--headed' for a physical wheel scroll.",
-    )
+    .with_disposition(agent_desktop_core::DeliverySemantics::not_delivered())
+    .with_suggestion(format!(
+        "No scroll bar of this element moved. Try the parent container, or run 'scroll-to' on the element you want to see. {}",
+        agent_desktop_core::headed_mode_suggestion("moves the pointer for a physical wheel scroll")
+    ))
 }
 
 fn validate_amount(amount: u32) -> Result<(), AdapterError> {
@@ -111,15 +113,6 @@ fn scroll_bar_action(direction: &Direction) -> (&'static str, &'static str) {
         Direction::Up => ("AXVerticalScrollBar", "AXDecrement"),
         Direction::Right => ("AXHorizontalScrollBar", "AXIncrement"),
         Direction::Left => ("AXHorizontalScrollBar", "AXDecrement"),
-    }
-}
-
-fn page_action(direction: &Direction) -> &'static str {
-    match direction {
-        Direction::Down => "AXScrollDownByPage",
-        Direction::Up => "AXScrollUpByPage",
-        Direction::Right => "AXScrollRightByPage",
-        Direction::Left => "AXScrollLeftByPage",
     }
 }
 

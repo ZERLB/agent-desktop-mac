@@ -133,10 +133,13 @@ pub(crate) fn select_window(
         .collect::<Vec<_>>();
     let suggestion = match enclosing_window(&candidates) {
         Some(window) => format!(
-            "Window {} ('{}') encloses the other candidates, which look like parts of it: retry with --window-id {} if that is the window you mean, or run 'list-windows'.",
+            "Window {} ('{}') encloses the other candidates, which look like parts of it: retry with --window-id {} and no --app if that is the window you mean, or with another id from error.details.candidates.",
             window.id, window.title, window.id
         ),
-        None => "Run 'list-windows' and retry with --window-id <id>.".to_string(),
+        None => {
+            "Retry with --window-id <id>, using an id from error.details.candidates and no --app."
+                .to_string()
+        }
     };
     Err(crate::AdapterError::ambiguous_target(ambiguous_message)
         .with_suggestion(suggestion)

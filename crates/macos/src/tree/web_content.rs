@@ -14,7 +14,7 @@ const MAX_WEB_ANCESTRY: usize = 64;
 /// True when the element sits inside an `AXWebArea`. Read failures count as "not web",
 /// which keeps the native path unchanged.
 pub(crate) fn is_inside_web_area(element: &AXElement, deadline: Deadline) -> bool {
-    let Ok(instant) = super::locator_deadline::from_operation(deadline) else {
+    let Ok(instant) = super::locator_deadline::remaining(deadline).map(|_| deadline) else {
         return false;
     };
     let mut current = super::surface_read::element(element, "AXParent", instant)

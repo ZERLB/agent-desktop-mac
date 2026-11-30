@@ -13,8 +13,8 @@ mod imp {
     use core_foundation::string::CFString;
     use core_foundation::url::CFURL;
 
-    use crate::actions::chain::chain_delivery::DeliveryOutcome;
     use crate::tree::AXElement;
+    use agent_desktop_core::DeliveryOutcome;
 
     pub(crate) fn open_unless_file_item(
         element: &AXElement,
@@ -49,8 +49,8 @@ mod imp {
 mod imp {
     use agent_desktop_core::{AdapterError, Deadline};
 
-    use crate::actions::chain::chain_delivery::DeliveryOutcome;
     use crate::tree::AXElement;
+    use agent_desktop_core::DeliveryOutcome;
 
     pub(crate) fn open_unless_file_item(
         _element: &AXElement,

@@ -31,15 +31,25 @@ pub(crate) fn execute_type(
     };
     if policy.is_headed() {
         crate::actions::physical_keyboard::type_text(element, text, policy, deadline)?;
-        return Ok(ActionStep::succeeded("PIDTargetedUnicodeText")
-            .with_mechanism(StepMechanism::PhysicalSynthetic)
-            .with_verified(false));
+        return Ok(
+            ActionStep::succeeded(crate::actions::cell_editor::TYPE_LABEL)
+                .with_mechanism(StepMechanism::PhysicalSynthetic)
+                .with_verified(false),
+        );
+    }
+    if crate::actions::cell_editor::holds_focus(element, deadline)? {
+        crate::actions::background_keyboard::type_text(element, text, deadline)?;
+        return Ok(
+            ActionStep::succeeded(crate::actions::cell_editor::TYPE_LABEL)
+                .with_mechanism(StepMechanism::PhysicalSynthetic)
+                .with_verified(false),
+        );
     }
     let web = crate::tree::web_content::is_inside_web_area(element, deadline);
     let _keyboard = web.then(|| claim_keyboard(element, deadline)).flatten();
     let append = web && !crate::tree::web_content::focus_text_control_for_typing(element, deadline);
     if web
-        && crate::actions::physical_keyboard::type_text_into_focused_web_control(
+        && crate::actions::web_keyboard::type_text_into_focused_web_control(
             element,
             text,
             append,
@@ -191,26 +201,19 @@ fn text_target_role(
         )
         .with_details(serde_json::json!({ "ax_error": error }))
     })?;
-    Ok(role.filter(|role| {
-        matches!(
-            role.as_str(),
-            "AXTextField" | "AXTextArea" | "AXSecureTextField" | "AXComboBox"
-        )
-    }))
+    Ok(role.filter(|role| takes_typed_text(Some(role.as_str()))))
+}
+
+/// The roles whose element takes typed text when it holds the keyboard focus.
+pub(crate) fn takes_typed_text(role: Option<&str>) -> bool {
+    matches!(
+        role,
+        Some("AXTextField" | "AXTextArea" | "AXSecureTextField" | "AXComboBox")
+    )
 }
 
 fn prepare(element: &AXElement, deadline: Deadline) -> Result<(), AdapterError> {
     crate::tree::properties::attributes::set_messaging_timeout(element, deadline)
-}
-
-#[cfg(not(target_os = "macos"))]
-pub(crate) fn execute_type(
-    _element: &crate::tree::AXElement,
-    _text: &str,
-    _policy: agent_desktop_core::InteractionPolicy,
-    _deadline: Deadline,
-) -> Result<agent_desktop_core::ActionStep, AdapterError> {
-    Err(AdapterError::not_supported("type_text"))
 }
 
 #[cfg(test)]

@@ -2,7 +2,7 @@ use crate::tree::AXElement;
 use agent_desktop_core::Deadline;
 
 pub(crate) struct ActivationState {
-    pub(crate) focus: Option<crate::actions::activation_effect::FocusState>,
+    pub(crate) focus: Option<agent_desktop_core::EffectWitness>,
     pub(crate) sheet: Option<crate::actions::activation_sheet::OwnedSheet>,
 }
 

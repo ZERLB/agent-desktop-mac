@@ -6,13 +6,20 @@ struct MultiInstanceAdapter {
 }
 
 impl ObservationOps for MultiInstanceAdapter {
-    fn list_apps(&self, deadline: crate::Deadline) -> Result<Vec<AppInfo>, AdapterError> {
-        let mut apps = self.inner.list_apps(deadline)?;
-        let mut second = apps[0].clone();
-        second.pid = crate::ProcessId::new(701);
-        second.process_instance = Some("instance-701".into());
-        apps.push(second);
-        Ok(apps)
+    fn query_app_inventory(
+        &self,
+        query: crate::AppInventoryQuery<'_>,
+        _deadline: crate::Deadline,
+    ) -> Result<crate::AppInventory, AdapterError> {
+        let app = |pid: u32| AppInfo {
+            aliases: Vec::new(),
+            name: "Example".into(),
+            pid: crate::ProcessId::new(pid),
+            bundle_id: Some("com.example.app".into()),
+            process_instance: Some(format!("instance-{pid}")),
+            presentation: None,
+        };
+        Ok(query.answer(vec![app(700), app(701)]))
     }
 
     fn list_windows(

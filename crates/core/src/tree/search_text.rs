@@ -1,8 +1,10 @@
-/// Text as searches compare it: lowercase, single spaces, and without accents. Accents
-/// are folded because accessibility text mixes both Unicode forms (a title taken from a
-/// file name arrives decomposed, "i" plus a combining accent, while most apps send "í"),
+/// The one comparison form for names: bidirectional controls dropped, runs of
+/// whitespace collapsed to one space with the ends trimmed, every character
+/// lowercased by Unicode rules, and accents folded. Accents are folded because
+/// accessibility text mixes both Unicode forms (a title taken from a file name
+/// arrives decomposed, "i" plus a combining accent, while most apps send "í"),
 /// and because an agent often types a name without them ("Configuracion").
-pub(crate) fn normalize(value: &str) -> String {
+pub fn normalize(value: &str) -> String {
     let mut normalized = String::with_capacity(value.len());
     let mut pending_space = false;
     for character in value.chars() {

@@ -37,11 +37,6 @@ fn is_chromium_framework_marker(entry_name: &str) -> bool {
     CHROMIUM_FRAMEWORK_MARKERS.contains(&entry_name)
 }
 
-#[cfg(not(target_os = "macos"))]
-pub(crate) fn detect_chromium(_pid: i32) -> Option<RendererKind> {
-    None
-}
-
 /// Whether the application behind `pid` ships a renderer helper, which is how
 /// every Chromium-based application, browsers included, hosts web content.
 /// Read from the bundle, so it holds while the application publishes no web
@@ -70,7 +65,9 @@ fn renderer_helper_in_bundle(bundle_root: &Path) -> bool {
 }
 
 fn is_renderer_helper(entry_name: &str) -> bool {
-    entry_name.ends_with("Helper (Renderer).app")
+    entry_name
+        .strip_suffix(".app")
+        .is_some_and(|stem| stem.ends_with("Helper (Renderer)"))
 }
 
 fn entry_names(directory: &Path) -> Vec<String> {

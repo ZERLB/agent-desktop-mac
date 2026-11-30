@@ -86,7 +86,7 @@ fn publishes_web_area(window: &WindowInfo) -> bool {
     let Ok(root) = super::window_resolve::window_element_for_info(window, deadline) else {
         return false;
     };
-    let Ok(instant) = crate::tree::locator_deadline::from_operation(deadline) else {
+    let Ok(instant) = crate::tree::locator_deadline::remaining(deadline).map(|_| deadline) else {
         return false;
     };
     let mut level = vec![root];

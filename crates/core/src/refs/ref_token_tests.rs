@@ -51,3 +51,20 @@ fn ref_emptied_by_a_zsh_modifier_gets_the_braced_form_suggestion() {
         "a bare @eN ref keeps the qualified-ref suggestion"
     );
 }
+
+#[test]
+fn a_ref_prefixed_twice_is_named_as_a_ref_with_the_same_suggestion() {
+    let error = resolve_ref_target("@sabc:@sabc:e7").unwrap_err();
+
+    assert_eq!(error.code(), "INVALID_ARGS");
+    assert!(
+        error
+            .to_string()
+            .contains("Invalid ref_id '@sabc:@sabc:e7'")
+    );
+    assert!(
+        error
+            .suggestion()
+            .is_some_and(|s| s.contains("already holds"))
+    );
+}

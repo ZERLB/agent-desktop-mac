@@ -2,12 +2,12 @@ use super::super::child_read_budget::ChildReadBudget;
 use super::{ChildRead, ChildReadStatus, ChildSourceAvailability, read_attribute_children};
 use crate::tree::AXElement;
 use accessibility_sys::kAXErrorSuccess;
+use agent_desktop_core::Deadline;
 use core_foundation::{
     base::{CFRelease, CFType, TCFType},
     number::CFNumber,
     string::CFString,
 };
-use std::time::Instant;
 
 const TABLE_ROLE: &str = "AXTable";
 
@@ -15,7 +15,7 @@ pub(super) fn read(
     element: &AXElement,
     role: Option<&str>,
     budget: ChildReadBudget,
-    deadline: Instant,
+    deadline: Deadline,
     visible_table_rows_only: bool,
 ) -> ChildRead {
     if role != Some(TABLE_ROLE) || !visible_table_rows_only {
@@ -51,7 +51,7 @@ fn read_standard_with_status(
     element: &AXElement,
     role: Option<&str>,
     budget: ChildReadBudget,
-    deadline: Instant,
+    deadline: Deadline,
     prior_status: ChildReadStatus,
 ) -> ChildRead {
     let mut read = read_standard(element, role, budget, deadline);
@@ -63,7 +63,7 @@ fn read_standard(
     element: &AXElement,
     role: Option<&str>,
     budget: ChildReadBudget,
-    deadline: Instant,
+    deadline: Deadline,
 ) -> ChildRead {
     super::super::child_source::read_resilient(
         crate::tree::properties::element::child_attributes(role),
@@ -74,7 +74,7 @@ fn read_standard(
 
 fn source_index_offset(
     elements: &[AXElement],
-    deadline: Instant,
+    deadline: Deadline,
     status: &mut ChildReadStatus,
 ) -> Option<usize> {
     contiguous_source_index_offset(elements.iter().map(|row| {
@@ -130,7 +130,7 @@ fn finalize_visible_table_read(
     Ok(visible)
 }
 
-fn row_index(element: &AXElement, deadline: Instant) -> Option<usize> {
+fn row_index(element: &AXElement, deadline: Deadline) -> Option<usize> {
     let attribute = CFString::new("AXIndex");
     let (error, value) = crate::tree::properties::ax_ipc::copy_attribute_value(
         element,

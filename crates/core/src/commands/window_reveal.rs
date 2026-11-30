@@ -35,7 +35,12 @@ pub(crate) fn reveal(
     let live =
         crate::commands::helpers::revalidate_window_for_mutation(adapter, window, &lease).ok()?;
     adapter
-        .window_op(&live, WindowOp::Move { x: to.x, y: to.y }, &lease)
+        .window_op(
+            &live,
+            WindowOp::Move { x: to.x, y: to.y },
+            context.physical_input_policy(),
+            &lease,
+        )
         .ok()?;
     drop(lease);
     std::thread::sleep(SETTLE);

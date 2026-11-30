@@ -151,7 +151,7 @@ fn focus(element: &AXElement, deadline: Deadline) -> bool {
 fn bounds(element: &AXElement, deadline: Deadline) -> Result<Option<Rect>, AdapterError> {
     crate::tree::element_bounds::read_bounds_with_deadline(
         element,
-        crate::tree::locator_deadline::from_operation(deadline)?,
+        crate::tree::locator_deadline::remaining(deadline).map(|_| deadline)?,
     )
 }
 

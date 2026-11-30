@@ -1,11 +1,12 @@
-use agent_desktop_core::{AdapterError, Deadline, ErrorCode, InteractionPolicy, KeyCombo};
-use std::time::{Duration, Instant};
+//! Keyboard input that takes the foreground first: the application is
+//! activated and the element focused before any key is sent, so every entry
+//! point needs a policy that permits a focus change. Delivery that leaves the
+//! application where it is lives in `background_keyboard`.
+
+use agent_desktop_core::{AdapterError, Deadline, Effect, ErrorCode, InteractionPolicy, KeyCombo};
+use std::time::Duration;
 
 use crate::tree::AXElement;
-
-const BACKGROUND_FOCUS_FIRST_WAIT: Duration = Duration::from_millis(300);
-const BACKGROUND_FOCUS_WAIT: Duration = Duration::from_millis(1_000);
-const BACKGROUND_FOCUS_RECHECK: Duration = Duration::from_millis(150);
 
 pub(crate) fn press(
     element: &AXElement,
@@ -53,115 +54,26 @@ pub(crate) fn type_text(
     .map_err(|error| delivery.annotate(error))
 }
 
-/// Types `text` into a web text control by posting Unicode key events to its own
-/// process, the way headless `press --app` delivers keys: the application is not
-/// activated and the pointer does not move. Rich web editors (`contenteditable`, as in
-/// chat and document apps) and fields driven by page scripts apply only text that
-/// arrives as input events, which a semantic `AXValue` or `AXSelectedText` write never
-/// fires. With `append`, the caret moves to the end once the control holds focus; in a
-/// `multiline` control each line break goes as Shift+Return, which adds a line in a chat
-/// box instead of sending it.
-/// Returns `Ok(false)`, with nothing sent, when the control does not hold its
-/// application's keyboard focus or the text cannot be sent within the deadline.
-pub(crate) fn type_text_into_focused_web_control(
+pub(super) fn owning_process(
     element: &AXElement,
-    text: &str,
-    append: bool,
-    multiline: bool,
     deadline: Deadline,
-) -> Result<bool, AdapterError> {
-    if crate::input::keyboard::preflight_text_by_unit(text, deadline).is_err() {
-        return Ok(false);
-    }
-    let Some(pid) =
-        crate::system::app::app_ops::pid_from_element(element, deadline).filter(|pid| *pid > 0)
-    else {
-        return Ok(false);
-    };
-    let Some(identity) = crate::system::process::process_identity::ProcessIdentity::capture(pid)?
-    else {
-        return Ok(false);
-    };
-    let Some(_awake) = focus_in_background(element, pid, deadline) else {
-        tracing::debug!(
-            pid,
-            "keyboard: web control did not take focus; semantic write instead"
-        );
-        return Ok(false);
-    };
-    if append {
-        crate::tree::web_content::move_caret_to_end(element, deadline);
-    }
-    crate::input::keyboard::synthesize_text_by_unit(text, pid, deadline, multiline, |deadline| {
-        verify_background_delivery_target(element, identity, deadline)
-    })?;
-    Ok(true)
-}
-
-/// Waits for `element` to hold its application's keyboard focus. A background
-/// application can keep its web content from taking focus until it handles
-/// keys as the active application does, so a control that stays unfocused is
-/// focused again with the application awake. Returns the wake to hold while
-/// the keys are sent, or `None` when the control never took focus.
-fn focus_in_background(
-    element: &AXElement,
-    pid: i32,
-    deadline: Deadline,
-) -> Option<Option<crate::system::window::window_key::KeyboardClaim>> {
-    if background_focus_matches(element, pid, deadline, BACKGROUND_FOCUS_FIRST_WAIT) {
-        return Some(None);
-    }
-    let awake = crate::system::window::window_key::wake(pid, deadline);
-    if awake.is_some() {
-        crate::tree::web_content::focus_text_control(element, deadline);
-    }
-    background_focus_matches(element, pid, deadline, BACKGROUND_FOCUS_WAIT).then_some(awake)
-}
-
-fn verify_background_delivery_target(
-    expected: &AXElement,
-    identity: crate::system::process::process_identity::ProcessIdentity,
-    deadline: Deadline,
-) -> Result<(), AdapterError> {
-    if !identity.still_matches()? {
-        return Err(AdapterError::new(
+) -> Result<crate::system::process::process_identity::ProcessIdentity, AdapterError> {
+    let pid = crate::system::app::app_ops::pid_from_element(element, deadline)
+        .filter(|pid| *pid > 0)
+        .ok_or_else(|| {
+            AdapterError::new(
+                ErrorCode::StaleRef,
+                "Keyboard target no longer has a valid owning process",
+            )
+            .with_disposition(agent_desktop_core::DeliverySemantics::not_delivered())
+        })?;
+    crate::system::process::process_identity::ProcessIdentity::capture(pid)?.ok_or_else(|| {
+        AdapterError::new(
             ErrorCode::StaleRef,
-            "Keyboard target process instance changed before PID-targeted text delivery",
+            "Keyboard target process exited before physical input preparation",
         )
-        .with_disposition(agent_desktop_core::DeliverySemantics::not_delivered()));
-    }
-    if background_focus_matches(expected, identity.pid(), deadline, BACKGROUND_FOCUS_RECHECK) {
-        return Ok(());
-    }
-    Err(AdapterError::new(
-        ErrorCode::ActionFailed,
-        "Target element lost focus before PID-targeted text delivery",
-    )
-    .with_disposition(agent_desktop_core::DeliverySemantics::not_delivered()))
-}
-
-/// Whether `expected` holds its application's keyboard focus within `wait`. A busy
-/// application can fail a focus read with a transient error, which counts as "not yet"
-/// instead of ending the wait.
-fn background_focus_matches(
-    expected: &AXElement,
-    pid: i32,
-    deadline: Deadline,
-    wait: Duration,
-) -> bool {
-    let local_deadline = Instant::now() + wait;
-    loop {
-        if focused_element_matches(expected, pid, deadline).unwrap_or(false) {
-            return true;
-        }
-        if Instant::now() >= local_deadline {
-            return false;
-        }
-        let Ok(pause) = deadline.remaining_slice(Duration::from_millis(10)) else {
-            return false;
-        };
-        std::thread::sleep(pause);
-    }
+        .with_disposition(agent_desktop_core::DeliverySemantics::not_delivered())
+    })
 }
 
 fn prepare_target(
@@ -170,27 +82,14 @@ fn prepare_target(
     deadline: Deadline,
     delivery: &mut crate::actions::DeliveryTracker,
 ) -> Result<crate::system::process::process_identity::ProcessIdentity, AdapterError> {
-    if !policy.allow_focus_steal {
-        return Err(AdapterError::policy_denied_for_policy(
-            "Physical keyboard fallback requires focus permission",
-            policy,
-        ));
-    }
-    let pid = crate::system::app::app_ops::pid_from_element(element, deadline)
-        .filter(|pid| *pid > 0)
-        .ok_or_else(|| {
-            AdapterError::new(
-                ErrorCode::StaleRef,
-                "Keyboard target no longer has a valid owning process",
-            )
-        })?;
-    let identity = crate::system::process::process_identity::ProcessIdentity::capture(pid)?
-        .ok_or_else(|| {
-            AdapterError::new(
-                ErrorCode::StaleRef,
-                "Keyboard target process exited before physical input preparation",
-            )
-        })?;
+    crate::actions::background_effect::require(
+        policy,
+        Effect::FocusSteal,
+        "keyboard input",
+        "takes_key_focus",
+    )?;
+    let identity = owning_process(element, deadline)?;
+    let pid = identity.pid();
     if let Some(window) = target_window(element, deadline)? {
         crate::system::focus::verify_window_main(&window, deadline)?;
     }
@@ -215,14 +114,29 @@ fn verify_delivery_target(
     identity: crate::system::process::process_identity::ProcessIdentity,
     deadline: Deadline,
 ) -> Result<(), AdapterError> {
-    if !identity.still_matches()? {
-        return Err(AdapterError::new(
-            ErrorCode::StaleRef,
-            "Keyboard target process instance changed before physical input delivery",
-        )
-        .with_disposition(agent_desktop_core::DeliverySemantics::not_delivered()));
-    }
+    require_same_process(identity)?;
     verify_focused_element(expected, identity.pid(), deadline)
+}
+
+pub(super) fn require_same_process(
+    identity: crate::system::process::process_identity::ProcessIdentity,
+) -> Result<(), AdapterError> {
+    if identity.still_matches()? {
+        return Ok(());
+    }
+    Err(AdapterError::new(
+        ErrorCode::StaleRef,
+        "Keyboard target process instance changed before physical input delivery",
+    )
+    .with_disposition(agent_desktop_core::DeliverySemantics::not_delivered()))
+}
+
+pub(super) fn lost_focus() -> AdapterError {
+    AdapterError::new(
+        ErrorCode::ActionFailed,
+        "Target element lost focus before PID-targeted keyboard delivery",
+    )
+    .with_disposition(agent_desktop_core::DeliverySemantics::not_delivered())
 }
 
 fn target_window(
@@ -242,21 +156,21 @@ fn wait_for_focused_element(
     pid: i32,
     deadline: Deadline,
 ) -> Result<(), AdapterError> {
-    let local_deadline = Instant::now() + Duration::from_millis(500);
-    loop {
-        if focused_element_matches(expected, pid, deadline)? {
-            return Ok(());
-        }
-        deadline.ensure_remaining()?;
-        if Instant::now() >= local_deadline {
-            return Err(AdapterError::timeout(
-                "Target element did not become focused before keyboard delivery",
-            )
-            .with_disposition(agent_desktop_core::DeliverySemantics::not_delivered()));
-        }
-        let pause = deadline.remaining_slice(Duration::from_millis(5))?;
-        std::thread::sleep(pause.min(Duration::from_millis(5)));
+    let read = || focused_element_matches(expected, pid, deadline);
+    let focused = deadline.poll_until(
+        Duration::from_millis(500),
+        Duration::from_millis(5),
+        read,
+        |read| !matches!(read, Ok(false)),
+    )?;
+    if focused {
+        return Ok(());
     }
+    deadline.ensure_remaining()?;
+    Err(
+        AdapterError::timeout("Target element did not become focused before keyboard delivery")
+            .with_disposition(agent_desktop_core::DeliverySemantics::not_delivered()),
+    )
 }
 
 fn verify_focused_element(
@@ -268,14 +182,10 @@ fn verify_focused_element(
     if focused_element_matches(expected, pid, deadline)? {
         return Ok(());
     }
-    Err(AdapterError::new(
-        ErrorCode::ActionFailed,
-        "Target element lost focus before PID-targeted keyboard delivery",
-    )
-    .with_disposition(agent_desktop_core::DeliverySemantics::not_delivered()))
+    Err(lost_focus())
 }
 
-fn focused_element_matches(
+pub(super) fn focused_element_matches(
     expected: &AXElement,
     pid: i32,
     deadline: Deadline,

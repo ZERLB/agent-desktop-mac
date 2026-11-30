@@ -8,6 +8,7 @@
 
 use agent_desktop_core::{AdapterError, Deadline, system::launch_options::LaunchOptions};
 
+use crate::system::launch_plan::LaunchArguments;
 use crate::system::window::app_front_guard::{self, AppFrontWatch};
 
 /// Opens the application and returns it with the watch that keeps it behind
@@ -15,12 +16,13 @@ use crate::system::window::app_front_guard::{self, AppFrontWatch};
 pub(crate) fn open(
     id: &str,
     options: &LaunchOptions,
+    arguments: &LaunchArguments,
     deadline: Deadline,
 ) -> Result<((i32, String), Option<AppFrontWatch>), AdapterError> {
     let person = (!options.activate)
         .then(app_front_guard::remember)
         .flatten();
-    let launched = crate::system::launch_workspace::open(id, options, deadline)?;
+    let launched = crate::system::launch_workspace::open(id, options, arguments, deadline)?;
     let front = person
         .filter(|person| !person.person_is_in(launched.0))
         .map(|person| person.watch_beside(launched.0));

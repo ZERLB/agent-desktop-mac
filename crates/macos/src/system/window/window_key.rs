@@ -175,10 +175,11 @@ pub(crate) fn refusal(cause: &'static str, window_id: Option<&str>) -> AdapterEr
         "physical_delivery_started": false,
     }))
     .with_disposition(DeliverySemantics::not_delivered())
-    .with_suggestion(
+    .with_suggestion(format!(
         "Keys posted to an application reach its key window. Retry in a moment if the person was \
-         typing, or retry with --headed to bring this window forward.",
-    )
+         typing. {}",
+        agent_desktop_core::headed_mode_suggestion("brings this window forward")
+    ))
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -295,7 +296,9 @@ fn is_transient(window: &AXElement, deadline: Deadline) -> bool {
 }
 
 fn window_number(window: &AXElement, deadline: Deadline) -> Option<u32> {
-    let deadline = crate::tree::locator_deadline::from_operation(deadline).ok()?;
+    let deadline = crate::tree::locator_deadline::remaining(deadline)
+        .map(|_| deadline)
+        .ok()?;
     super::window_resolve::ax_window_id_with_deadline(window, deadline)
         .ok()
         .flatten()
