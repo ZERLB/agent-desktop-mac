@@ -56,6 +56,8 @@ impl AdapterError {
     }
 
     pub fn with_disposition(mut self, disposition: DeliverySemantics) -> Self {
+        self.suggestion =
+            super::timeout_advice::reconcile(self.suggestion.take(), disposition.retry());
         self.disposition = disposition;
         self
     }
@@ -127,22 +129,22 @@ impl AdapterError {
             .with_disposition(DeliverySemantics::not_delivered())
     }
 
-    /// `AMBIGUOUS_TARGET` for a process resolved by name alone - `launch` and
-    /// the shared app lookup behind `close-app`, `wait`, `screenshot`, and
-    /// window commands. None of those commands take a pid, an instance token,
-    /// or a ref, so the suggestion names the candidates and points callers to
-    /// `--window-id` on window-scoped commands.
+    /// `AMBIGUOUS_TARGET` for `launch`, which cannot pick an instance.
     pub fn ambiguous_process_target(message: impl Into<String>, pids: &[crate::ProcessId]) -> Self {
-        Self::ambiguous_process_target_with_details(
-            message,
-            pids,
-            serde_json::json!({ "candidate_pids": pids }),
-        )
+        let numeric: Vec<u32> = pids.iter().map(|pid| pid.get()).collect();
+        let suggestion = format!(
+            "{} running instances match (pids {numeric:?}); launch takes no instance \
+             selector and --no-attach fails on a running app. Run list-windows, then act on \
+             one instance with `snapshot`, `press`, `focus-window` or `close-app` and its \
+             --window-id",
+            pids.len()
+        );
+        let details = serde_json::json!({ "candidate_pids": pids });
+        Self::ambiguous_process_target_with_details(message, pids, details)
+            .with_suggestion(suggestion)
     }
 
-    /// As [`Self::ambiguous_process_target`], but for a caller that already
-    /// has a richer details object of its own (candidate summaries, a
-    /// truncation flag), which becomes the whole details.
+    /// `AMBIGUOUS_TARGET` for the shared app lookup, with the caller's details.
     pub fn ambiguous_process_target_with_details(
         message: impl Into<String>,
         pids: &[crate::ProcessId],
@@ -151,10 +153,10 @@ impl AdapterError {
         let numeric: Vec<u32> = pids.iter().map(|pid| pid.get()).collect();
         Self::new(ErrorCode::AmbiguousTarget, message)
             .with_suggestion(format!(
-                "{} running instances match (pids {numeric:?}); this command selects a \
-                 process by name only. Use '--window-id <id>' from 'list-windows --app <name>' \
-                 on window-scoped commands instead of the app name; for a command that takes \
-                 no window, Quit all but one instance yourself (list-apps shows them), then retry",
+                "{} running instances match (pids {numeric:?}); run list-windows to read the \
+                 window ids of each, then repeat with --window-id <id> of the instance you mean. \
+                 snapshot, find, screenshot, press, focus-window, close-app, list-surfaces and \
+                 wait take it; a command without it cannot pick an instance",
                 pids.len()
             ))
             .with_details(details)
@@ -202,8 +204,7 @@ impl AdapterError {
     }
 
     pub fn timeout(message: impl Into<String>) -> Self {
-        Self::new(ErrorCode::Timeout, message)
-            .with_suggestion("The operation did not finish within its deadline; retry once, and if it repeats report the timeout instead of retrying")
+        Self::new(ErrorCode::Timeout, message).with_suggestion(super::timeout_advice::RETRY_ONCE)
     }
 
     pub fn notification_not_found(index: usize) -> Self {

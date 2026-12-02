@@ -12,6 +12,7 @@ fn node(role: &str, name: &str, children: Vec<AccessibilityNode>) -> Accessibili
             description: None,
             native_id: None,
             name_is_borrowed: false,
+            native_id_is_positional: false,
         },
         presentation: Default::default(),
         children_count: None,

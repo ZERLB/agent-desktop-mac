@@ -56,11 +56,9 @@ mod imp {
                         .unwrap_or(agent_desktop_core::DeliveryObservation::Unverified)
                 },
             )),
-            PerformSignal::Uninformative => ax_mutation::settle_uninformative_perform(
-                name,
-                error,
+            PerformSignal::Uninformative => Ok(ax_mutation::unwitnessed_perform_outcome(
                 activation_effect::settled_change(&before, el, deadline),
-            ),
+            )),
         }
     }
 
