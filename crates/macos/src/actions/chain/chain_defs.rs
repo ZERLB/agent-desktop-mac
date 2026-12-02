@@ -254,6 +254,11 @@ pub(crate) fn click_may_dispatch_open(member_of_selectable_collection: bool) -> 
     !member_of_selectable_collection
 }
 
+/// The `AXOpen` rung of a click. It is skipped for a member of a selectable
+/// collection (see `click_may_dispatch_open`), and also for an element that
+/// names a `file:` URL: not even outside a collection does a click open a
+/// file-system item, so the chain selects it instead of opening the document,
+/// the app or the script (`open_guard`).
 fn open_unless_chosen_by_container<'a>(
     element: &'a AXElement,
     deadline: Deadline,
@@ -266,9 +271,6 @@ fn open_unless_chosen_by_container<'a>(
         ) {
             return Ok(DeliveryOutcome::NotDelivered);
         }
-        // Not even outside a collection does a click open a file-system item: an element
-        // that names a `file:` URL is skipped, so the chain selects it instead of opening
-        // the document, the app or the script (open_guard).
         crate::actions::chain::open_guard::open_unless_file_item(element, deadline)
     })
 }
