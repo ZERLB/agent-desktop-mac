@@ -34,20 +34,17 @@ mod imp {
         }
     }
 
-    pub(crate) fn settled_change(
-        before: &crate::actions::activation_state::ActivationState,
-        element: &AXElement,
+    pub(crate) fn settled_within(
+        has_baseline: bool,
         deadline: Deadline,
+        mut observe: impl FnMut(Deadline) -> Option<DeliveryObservation>,
     ) -> Option<DeliveryObservation> {
-        if before.focus.is_none() && before.sheet.is_none() {
+        if !has_baseline {
             return None;
         }
         let deadline = deadline.capped(std::time::Duration::from_millis(SETTLE_BUDGET_MS));
         while !deadline.is_expired() {
-            if before.sheet_closed(deadline) {
-                return Some(DeliveryObservation::Verified);
-            }
-            if let Some(reaction) = changed_now(&before.focus, element, deadline) {
+            if let Some(reaction) = observe(deadline) {
                 return Some(reaction);
             }
             std::thread::sleep(
@@ -87,7 +84,7 @@ mod imp {
     }
 }
 
-pub(crate) use imp::{changed_now, focus_state, settled_change};
+pub(crate) use imp::{changed_now, focus_state, settled_within};
 
 #[cfg(test)]
 #[path = "activation_effect_tests.rs"]

@@ -58,7 +58,7 @@ pub(crate) fn press_for_window_impl(
         })?;
     let process = ProcessIdentity::new(window.pid, instance);
     crate::system::process::process_identity::require_core(&process)?;
-    let element = crate::system::window::window_resolve::window_element_for_info(window, deadline)?;
+    let element = super::window::window_resolve::window_element_for_command(window, deadline)?;
     let front = person_front(&process, combo, policy, deadline);
     let target = TargetWindow {
         element: &element,
@@ -127,7 +127,7 @@ fn press_for_app(
         return post_delivery_process_result(&process, step);
     }
 
-    crate::input::keyboard::keyboard_map::key_name_to_code(&combo.key)?;
+    crate::input::keyboard::keyboard_map::key_code(combo)?;
     if chord_needs_frontmost(combo, policy) {
         let frontmost = crate::system::focus::is_app_frontmost(pid, deadline)?;
         if let Some(refusal) = background_chord_refusal(combo, frontmost) {

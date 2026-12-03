@@ -1,5 +1,6 @@
+use crate::actions::activation_effect;
 use crate::tree::{AXElement, surface_read};
-use agent_desktop_core::Deadline;
+use agent_desktop_core::{Deadline, DeliveryObservation, EffectWitness};
 
 const SHEET_ANCESTOR_WALK: usize = 12;
 
@@ -16,18 +17,20 @@ impl OwnedSheet {
         if action != "AXOpen" {
             return None;
         }
-        let end = crate::tree::locator_deadline::remaining(deadline)
-            .map(|_| deadline)
-            .ok()?;
+
         Self::capture_with(
             element,
-            |current| surface_read::string(current, "AXRole", end).ok().flatten(),
             |current| {
-                surface_read::element(current, "AXParent", end)
+                surface_read::string(current, "AXRole", deadline)
                     .ok()
                     .flatten()
             },
-            |owner| surface_read::elements(owner, "AXChildren", end).ok(),
+            |current| {
+                surface_read::element(current, "AXParent", deadline)
+                    .ok()
+                    .flatten()
+            },
+            |owner| surface_read::elements(owner, "AXChildren", deadline).ok(),
         )
     }
 
@@ -59,10 +62,7 @@ impl OwnedSheet {
     }
 
     pub(crate) fn closed(&self, deadline: Deadline) -> bool {
-        let Ok(end) = crate::tree::locator_deadline::remaining(deadline).map(|_| deadline) else {
-            return false;
-        };
-        self.closed_with(|owner| surface_read::elements(owner, "AXChildren", end).ok())
+        self.closed_with(|owner| surface_read::elements(owner, "AXChildren", deadline).ok())
     }
 
     fn closed_with(&self, read: impl FnOnce(&AXElement) -> Option<Vec<AXElement>>) -> bool {
@@ -78,6 +78,52 @@ impl OwnedSheet {
                 .iter()
                 .any(|child| crate::tree::same_element(child, &self.sheet))
         })
+    }
+}
+
+/// What the adapter recorded before it performed an action, so a later read
+/// can tell whether the action reached the application: the target's own
+/// effect witness, and for `AXOpen` the sheet that encloses the target.
+pub(crate) struct ActivationState {
+    witness: Option<EffectWitness>,
+    sheet: Option<OwnedSheet>,
+}
+
+impl ActivationState {
+    pub(crate) fn capture(element: &AXElement, action: &str, deadline: Deadline) -> Self {
+        Self {
+            witness: activation_effect::focus_state(element, deadline),
+            sheet: OwnedSheet::capture(element, action, deadline),
+        }
+    }
+
+    /// A sheet read as gone from its owning window is a strong observation:
+    /// the action removed the surface that held its own target.
+    pub(crate) fn changed_now(
+        &self,
+        element: &AXElement,
+        deadline: Deadline,
+    ) -> Option<DeliveryObservation> {
+        if self
+            .sheet
+            .as_ref()
+            .is_some_and(|sheet| sheet.closed(deadline))
+        {
+            return Some(DeliveryObservation::Verified);
+        }
+        activation_effect::changed_now(&self.witness, element, deadline)
+    }
+
+    pub(crate) fn settled_change(
+        &self,
+        element: &AXElement,
+        deadline: Deadline,
+    ) -> Option<DeliveryObservation> {
+        activation_effect::settled_within(
+            self.witness.is_some() || self.sheet.is_some(),
+            deadline,
+            |slice| self.changed_now(element, slice),
+        )
     }
 }
 

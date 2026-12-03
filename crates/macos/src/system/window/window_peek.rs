@@ -83,7 +83,7 @@ fn publishes_web_area(window: &WindowInfo) -> bool {
     let Ok(deadline) = Deadline::detached_after(WEB_SEARCH_BUDGET_MS) else {
         return false;
     };
-    let Ok(root) = super::window_resolve::window_element_for_info(window, deadline) else {
+    let Ok(root) = super::window_resolve::observation_window_element(window, deadline) else {
         return false;
     };
     let Ok(instant) = crate::tree::locator_deadline::remaining(deadline).map(|_| deadline) else {

@@ -1,5 +1,5 @@
 use crate::{
-    AppError, ErrorCode, PermissionReport,
+    AppError, PermissionReport,
     adapter::PlatformAdapter,
     commands::permissions::{self, PermissionsArgs},
     context::CommandContext,
@@ -23,20 +23,12 @@ pub fn execute_with_report_with_context(
 
     let state_root = crate::storage::state_root::resolve_configured_state_root()?;
     let privacy = crate::storage::private_file_parent::ensure_private(&state_root);
-    let (snapshot_id, ref_count, missing_snapshot_id) = if privacy.is_ok() {
+    let (snapshot_id, ref_count) = if privacy.is_ok() {
         let store = RefStore::for_session(context.session_id())?;
-        match store.latest_snapshot_id()? {
-            Some(id) => match store.load_snapshot(&id) {
-                Ok(map) => (Some(id), Some(map.len()), None),
-                Err(AppError::Adapter(err)) if err.code == ErrorCode::SnapshotNotFound => {
-                    (None, None, Some(id))
-                }
-                Err(err) => return Err(err),
-            },
-            None => (None, None, None),
-        }
+        let latest = store.read_latest_snapshot()?;
+        (latest.snapshot_id().map(str::to_string), latest.ref_count())
     } else {
-        (None, None, None)
+        (None, None)
     };
     let privacy = match privacy {
         Ok(()) => json!({ "ok": true }),
@@ -67,8 +59,8 @@ pub fn execute_with_report_with_context(
             .map(|surface| surface.as_str())
             .collect::<Vec<_>>(),
     });
-    if let Some(missing) = missing_snapshot_id {
-        body["missing_snapshot_id"] = json!(missing);
+    if let Some(session) = adapter.session_availability() {
+        body["session"] = json!({ "state": session.as_str() });
     }
     if let Some(artifacts) = artifacts {
         body["artifacts"] = json!(artifacts);

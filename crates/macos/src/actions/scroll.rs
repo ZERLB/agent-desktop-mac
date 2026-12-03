@@ -4,9 +4,16 @@ use agent_desktop_core::{
 
 use crate::tree::AXElement;
 
+#[path = "scroll_value_shift.rs"]
+mod value_shift;
+
+use value_shift::{ShiftOutcome, try_value_shift};
+#[cfg(test)]
+use value_shift::{
+    apply_value_shift, content_moved, content_unmoved, shifted_value, value_shift_verified,
+};
+
 const MAX_SCROLL_AMOUNT: u32 = 1_000;
-const VALUE_SHIFT_STEP: std::time::Duration = std::time::Duration::from_millis(40);
-const VALUE_SHIFT_ATTEMPTS: u32 = 8;
 
 /// Headless scroll moves a scroll bar and never performs the page actions an
 /// `AXScrollArea` advertises: in Finder and in a System Settings pane,
@@ -72,8 +79,12 @@ fn semantic_scroll(
         if perform_repeated_action(&bar, increment_action, amount, deadline)? {
             return Ok(Some((StepMechanism::SemanticApi, false)));
         }
-        if try_value_shift(&bar, direction, amount, deadline)? {
-            return Ok(Some((StepMechanism::SemanticApi, true)));
+        match try_value_shift(&bar, target, direction, amount, deadline)? {
+            ShiftOutcome::ContentMoved => return Ok(Some((StepMechanism::SemanticApi, true))),
+            ShiftOutcome::ContentUnconfirmed => {
+                return Ok(Some((StepMechanism::SemanticApi, false)));
+            }
+            ShiftOutcome::NotApplied => {}
         }
         if try_sub_elements(&bar, direction, amount, deadline)? {
             return Ok(Some((StepMechanism::SemanticApi, false)));
@@ -173,86 +184,6 @@ fn partial_scroll_error(
     .with_details(details)
     .with_disposition(agent_desktop_core::DeliverySemantics::delivered_unverified())
     .with_suggestion("Inspect the current scroll position before deciding whether to retry.")
-}
-
-fn try_value_shift(
-    bar: &AXElement,
-    direction: &Direction,
-    amount: u32,
-    deadline: Deadline,
-) -> Result<bool, AdapterError> {
-    use core_foundation::{base::TCFType, number::CFNumber, string::CFString};
-
-    let Some(current) = crate::actions::scroll_read::number(bar, "AXValue", deadline)? else {
-        return Ok(false);
-    };
-    let next = shifted_value(current, direction, amount);
-    if (next - current).abs() <= f64::EPSILON {
-        return Ok(false);
-    }
-    prepare(bar, deadline)?;
-    let value = CFNumber::from(next as f32);
-    let attribute = CFString::new("AXValue");
-    let error = crate::tree::properties::ax_ipc::set_attribute_value(
-        bar,
-        attribute.as_concrete_TypeRef(),
-        value.as_CFTypeRef(),
-        deadline,
-    )?;
-    let result = crate::actions::ax_mutation::classify_result(
-        bar,
-        "AXValue",
-        "AXUIElementSetAttributeValue",
-        error,
-    );
-    ensure_budget(deadline, result.as_ref().is_ok_and(|delivered| *delivered))?;
-    if !result? {
-        return Ok(false);
-    }
-    for _ in 0..VALUE_SHIFT_ATTEMPTS {
-        let observed = crate::actions::scroll_read::number(bar, "AXValue", deadline)
-            .map_err(value_write_unverified)?
-            .ok_or_else(|| value_write_unverified(missing_value_after_write()))?;
-        if value_shift_verified(current, observed, direction) {
-            return Ok(true);
-        }
-        let Ok(pause) = deadline.remaining_slice(VALUE_SHIFT_STEP) else {
-            break;
-        };
-        std::thread::sleep(pause);
-    }
-    Err(value_write_unverified(AdapterError::new(
-        ErrorCode::ActionFailed,
-        "Scrollbar AXValue write completed without the requested movement",
-    )))
-}
-
-fn shifted_value(current: f64, direction: &Direction, amount: u32) -> f64 {
-    let delta = 0.1 * f64::from(amount);
-    match direction {
-        Direction::Down | Direction::Right => (current + delta).min(1.0),
-        Direction::Up | Direction::Left => (current - delta).max(0.0),
-    }
-}
-
-fn value_shift_verified(current: f64, observed: f64, direction: &Direction) -> bool {
-    match direction {
-        Direction::Down | Direction::Right => observed > current + f64::EPSILON,
-        Direction::Up | Direction::Left => observed < current - f64::EPSILON,
-    }
-}
-
-fn missing_value_after_write() -> AdapterError {
-    AdapterError::new(
-        ErrorCode::ActionFailed,
-        "Scrollbar AXValue disappeared after a successful write",
-    )
-}
-
-fn value_write_unverified(error: AdapterError) -> AdapterError {
-    error
-        .with_disposition(agent_desktop_core::DeliverySemantics::delivered_unverified())
-        .with_suggestion("Inspect the current scroll position before deciding whether to retry.")
 }
 
 fn try_sub_elements(
