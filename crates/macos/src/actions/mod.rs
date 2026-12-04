@@ -20,7 +20,7 @@ mod native_menu;
 pub(crate) mod owned_menu;
 #[cfg(target_os = "macos")]
 mod person_front;
-mod physical_click;
+pub(crate) mod physical_click;
 mod physical_keyboard;
 mod physical_target;
 pub(crate) mod post_state;

@@ -2,19 +2,15 @@ use crate::tree::AXElement;
 use agent_desktop_core::Deadline;
 
 use super::{
-    child_page::read_paged_prefix, child_read_status::ChildReadStatus,
+    child_page::read_paged_prefix, child_read_status::ChildReadStatus, child_source::ChildIndices,
     child_source_availability::ChildSourceAvailability,
 };
 
-#[cfg(target_os = "macos")]
-#[path = "table_child_read.rs"]
-mod table_child_read;
-
 pub(crate) struct ChildRead {
     pub(crate) elements: Vec<AXElement>,
-    pub(crate) source_index_offset: Option<usize>,
     pub(crate) total_count: usize,
     pub(crate) complete: bool,
+    pub(crate) source_indices: ChildIndices,
     pub(crate) source_availability: ChildSourceAvailability,
     pub(crate) prefix_certain: bool,
     pub(crate) status: ChildReadStatus,
@@ -24,9 +20,9 @@ impl ChildRead {
     pub(crate) fn empty(complete: bool) -> Self {
         Self {
             elements: Vec::new(),
-            source_index_offset: None,
             total_count: 0,
             complete,
+            source_indices: ChildIndices::Contiguous(0),
             source_availability: if complete {
                 ChildSourceAvailability::Available
             } else {
@@ -38,16 +34,18 @@ impl ChildRead {
     }
 
     fn failed(status: ChildReadStatus) -> Self {
-        let mut read = Self::empty(false);
-        read.status = status;
-        read
+        Self {
+            status,
+            ..Self::empty(false)
+        }
     }
 
     fn unavailable(status: ChildReadStatus) -> Self {
-        let mut read = Self::empty(true);
-        read.source_availability = ChildSourceAvailability::Unavailable;
-        read.status = status;
-        read
+        Self {
+            source_availability: ChildSourceAvailability::Unavailable,
+            status,
+            ..Self::empty(true)
+        }
     }
 
     fn indexed(
@@ -66,9 +64,9 @@ impl ChildRead {
         elements.truncate(expected);
         Self {
             elements,
-            source_index_offset: None,
             total_count: final_count,
             complete,
+            source_indices: ChildIndices::Contiguous(0),
             source_availability: ChildSourceAvailability::Available,
             prefix_certain: complete,
             status,
@@ -96,9 +94,12 @@ mod imp {
         role: Option<&str>,
         budget: ChildReadBudget,
         deadline: Deadline,
-        visible_table_rows_only: bool,
     ) -> ChildRead {
-        super::table_child_read::read(element, role, budget, deadline, visible_table_rows_only)
+        super::super::child_source::read_resilient(
+            crate::tree::properties::element::child_attributes(role),
+            deadline,
+            |attribute| read_attribute_children(element, attribute, budget, deadline),
+        )
     }
 
     pub(crate) fn read_child_at(
@@ -168,9 +169,9 @@ mod imp {
         }
         ChildRead {
             elements,
-            source_index_offset: None,
             total_count: final_count,
             complete,
+            source_indices: ChildIndices::Contiguous(0),
             source_availability: ChildSourceAvailability::Available,
             prefix_certain: complete,
             status,
@@ -255,8 +256,8 @@ mod imp {
         ChildRead {
             total_count: elements.len() + usize::from(saturated),
             elements,
-            source_index_offset: None,
             complete: !saturated,
+            source_indices: ChildIndices::Contiguous(0),
             source_availability: ChildSourceAvailability::Available,
             prefix_certain: !saturated,
             status,
@@ -363,7 +364,6 @@ mod imp {
         _role: Option<&str>,
         _budget: ChildReadBudget,
         _deadline: Deadline,
-        _visible_table_rows_only: bool,
     ) -> ChildRead {
         ChildRead::empty(true)
     }

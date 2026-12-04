@@ -35,25 +35,20 @@ fn contains_handles_non_ascii_text() {
 }
 
 #[test]
-fn matching_ignores_accents_in_either_unicode_form() {
-    let composed = "Sin t\u{ed}tulo";
-    let decomposed = "Sin ti\u{301}tulo";
-    assert_eq!(normalize(composed), normalize(decomposed));
-    assert_eq!(normalize(decomposed), "sin titulo");
-    assert!(contains(
-        "Configuraci\u{f3}n del Sistema",
-        &normalize("configuracion")
-    ));
-    assert!(contains("Bater\u{ed}a", &normalize("bateri")));
-    assert!(contains("A\u{f1}o nuevo", &normalize("ano")));
-    assert!(contains("Pingu\u{308}ino", &normalize("pingüino")));
-    assert!(!contains("Bater\u{ed}a", &normalize("bateo")));
-}
-
-#[test]
 fn matching_ignores_bidirectional_formatting_controls() {
     assert_eq!(normalize("\u{200e}WhatsApp"), normalize("WhatsApp"));
     assert_eq!(normalize("\u{2067}Search\u{2069}"), normalize("Search"));
+}
+
+#[test]
+fn matching_ignores_accents_and_soft_hyphens_in_every_unicode_form() {
+    assert_eq!(normalize("Sin t\u{ed}tulo"), normalize("Sin ti\u{301}tulo"));
+    assert_eq!(normalize("Sin ti\u{301}tulo"), "sin titulo");
+    assert!(contains("Configuraci\u{f3}n", &normalize("configuracion")));
+    assert!(contains("Pingu\u{308}ino", &normalize("pingüino")));
+    assert_eq!(normalize("Micro\u{ad}soft"), "microsoft");
+    assert!(!contains("Bater\u{ed}a", &normalize("bateo")));
+    assert_ne!(normalize("Micro-soft"), normalize("Microsoft"));
 }
 
 #[test]

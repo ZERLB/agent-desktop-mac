@@ -1,6 +1,6 @@
 use agent_desktop_core::{
     ActionResult, ActionStep, AdapterError, Deadline, DeliverySemantics, ErrorCode,
-    InteractionPolicy, KeyCombo, ProcessIdentity, StepMechanism, WindowInfo,
+    InteractionPolicy, KeyCombo, ProcessIdentity, StepMechanism,
 };
 use std::time::Duration;
 
@@ -11,8 +11,11 @@ use crate::tree::AXElement;
 mod menu;
 #[path = "key_dispatch_person.rs"]
 mod person;
+#[path = "key_dispatch_window.rs"]
+mod window_press;
 
 use person::{focused_or_awake, keep_person_in_front, person_front, wake_for_shortcut};
+pub(crate) use window_press::press_for_window_impl;
 
 pub(crate) fn press_for_app_impl(
     process: ProcessIdentity,
@@ -38,66 +41,6 @@ fn deliver(
         .map_err(|error| crate::actions::DeliveryTracker::default().annotate(error))
 }
 
-/// Sends `combo` to the process that owns `window` while that window holds the
-/// application's keyboard. Keys posted to a process reach its key window, so a
-/// window behind a sibling is handed the keyboard for the key and the sibling
-/// gets it back afterwards.
-pub(crate) fn press_for_window_impl(
-    window: &WindowInfo,
-    combo: &KeyCombo,
-    policy: InteractionPolicy,
-    deadline: Deadline,
-) -> Result<ActionResult, AdapterError> {
-    let instance = window
-        .process_instance
-        .as_deref()
-        .filter(|instance| !instance.is_empty())
-        .ok_or_else(|| {
-            AdapterError::stale_ref_because("Window has no process-instance identity")
-                .with_disposition(DeliverySemantics::not_delivered())
-        })?;
-    let process = ProcessIdentity::new(window.pid, instance);
-    crate::system::process::process_identity::require_core(&process)?;
-    let element = super::window::window_resolve::window_element_for_command(window, deadline)?;
-    let front = person_front(&process, combo, policy, deadline);
-    let target = TargetWindow {
-        element: &element,
-        id: &window.id,
-    };
-    let result = press_in_claimed_window(target, process, combo, policy, deadline);
-    keep_person_in_front(front, result)
-}
-
-struct TargetWindow<'a> {
-    element: &'a AXElement,
-    id: &'a str,
-}
-
-fn press_in_claimed_window(
-    target: TargetWindow<'_>,
-    process: ProcessIdentity,
-    combo: &KeyCombo,
-    policy: InteractionPolicy,
-    deadline: Deadline,
-) -> Result<ActionResult, AdapterError> {
-    let pid = crate::system::process::process_identity::require_core(&process)?.pid();
-    let claim = crate::system::window::window_key::claim(target.element, pid, deadline)?;
-    if let Some(cause) = claim.refusal() {
-        return Err(crate::system::window::window_key::refusal(
-            cause,
-            Some(target.id),
-        ));
-    }
-    let _awake = (!claim.handed_over())
-        .then(|| wake_for_shortcut(&process, combo, policy, deadline))
-        .flatten();
-    let mut result = deliver(process, combo, policy, deadline)?;
-    if claim.handed_over() {
-        result.steps.insert(0, semantic_step("KeyWindowHandOver"));
-    }
-    Ok(result)
-}
-
 fn press_for_app(
     process: ProcessIdentity,
     combo: &KeyCombo,
@@ -106,13 +49,28 @@ fn press_for_app(
 ) -> Result<ActionResult, AdapterError> {
     tracing::debug!(pid = process.pid.get(), "system: press key for app");
     let identity = crate::system::process::process_identity::require_core(&process)?;
-    let pid = identity.pid();
-    let app = crate::tree::element_for_pid(pid);
+    let app = crate::tree::element_for_pid(identity.pid());
+    if policy.allow_focus_steal {
+        press_for_app_focus(&process, &app, combo, policy, deadline)
+    } else {
+        press_for_app_background(&process, &app, combo, policy, deadline)
+    }
+}
 
+fn press_for_app_focus(
+    process: &ProcessIdentity,
+    app: &AXElement,
+    combo: &KeyCombo,
+    policy: InteractionPolicy,
+    deadline: Deadline,
+) -> Result<ActionResult, AdapterError> {
+    policy.require(agent_desktop_core::Effect::FocusSteal, "keyboard input")?;
+    let identity = crate::system::process::process_identity::require_core(process)?;
+    let pid = identity.pid();
     if uses_menu_shortcut(combo, policy) {
-        match menu::try_menu_bar_shortcut(&app, combo, deadline) {
+        match menu::try_menu_bar_shortcut(app, combo, deadline) {
             Ok(true) => {
-                return post_delivery_process_result(&process, semantic_step("AXPress menu item"));
+                return post_delivery_process_result(process, semantic_step("AXPress menu item"));
             }
             Ok(false) => {}
             Err(error) if menu::is_bounded_menu_incomplete(&error) => {
@@ -122,11 +80,39 @@ fn press_for_app(
         }
     }
     if let Some(action) = simple_key_action(combo)
-        && let Some(step) = deliver_semantic_key(identity, &app, action, deadline)?
+        && let Some(step) = deliver_semantic_key(identity, app, action, deadline)?
     {
-        return post_delivery_process_result(&process, step);
+        return post_delivery_process_result(process, step);
     }
+    crate::input::keyboard::keyboard_map::key_code(combo)?;
+    crate::system::process::process_identity::require_core(process)?;
+    crate::system::focus::verify_app_focused(pid, deadline)?;
+    crate::system::process::process_identity::require_core(process)?;
+    require_focused_element(app, policy, deadline)?;
+    crate::system::process::process_identity::require_core(process)?;
+    crate::input::keyboard::synthesize_key(combo, Some(pid), deadline)?;
+    post_delivery_process_result(
+        process,
+        ActionStep::succeeded("CGEventPostToPid")
+            .with_mechanism(StepMechanism::PhysicalSynthetic)
+            .with_verified(false),
+    )
+}
 
+fn press_for_app_background(
+    process: &ProcessIdentity,
+    app: &AXElement,
+    combo: &KeyCombo,
+    policy: InteractionPolicy,
+    deadline: Deadline,
+) -> Result<ActionResult, AdapterError> {
+    let identity = crate::system::process::process_identity::require_core(process)?;
+    let pid = identity.pid();
+    if let Some(action) = simple_key_action(combo)
+        && let Some(step) = deliver_semantic_key(identity, app, action, deadline)?
+    {
+        return post_delivery_process_result(process, step);
+    }
     crate::input::keyboard::keyboard_map::key_code(combo)?;
     if chord_needs_frontmost(combo, policy) {
         let frontmost = crate::system::focus::is_app_frontmost(pid, deadline)?;
@@ -134,16 +120,12 @@ fn press_for_app(
             return Err(refusal);
         }
     }
-    if policy.allow_focus_steal {
-        crate::system::process::process_identity::require_core(&process)?;
-        crate::system::focus::verify_app_focused(pid, deadline)?;
-    }
-    crate::system::process::process_identity::require_core(&process)?;
-    let _awake = focused_or_awake(&app, pid, policy, deadline)?;
-    crate::system::process::process_identity::require_core(&process)?;
+    crate::system::process::process_identity::require_core(process)?;
+    let _awake = focused_or_awake(app, pid, policy, deadline)?;
+    crate::system::process::process_identity::require_core(process)?;
     crate::input::keyboard::synthesize_key(combo, Some(pid), deadline)?;
     post_delivery_process_result(
-        &process,
+        process,
         ActionStep::succeeded("CGEventPostToPid")
             .with_mechanism(StepMechanism::PhysicalSynthetic)
             .with_verified(false),
@@ -257,7 +239,7 @@ fn classify_surface_probe<T>(
     match result {
         Ok(surface) => Ok(surface),
         Err(error)
-            if crate::tree::app_menu::is_surface_search_limit(&error)
+            if crate::tree::surface_search::is_surface_search_limit(&error)
                 || (error.code == ErrorCode::Timeout && !caller_deadline.is_expired()) =>
         {
             Ok(None)

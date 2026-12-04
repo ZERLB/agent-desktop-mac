@@ -95,7 +95,8 @@ impl LocatorTraversal {
             boundary_elements,
             logical_depth,
             self.request.max_logical_depth,
-        );
+        )
+        .with_visible_rows(self.request.observation_mode.visible_rows);
         let read = read_node(
             &element,
             super::node_read_context::NodeReadContext {
@@ -105,7 +106,6 @@ impl LocatorTraversal {
                 requirements,
                 deadline: self.deadline,
                 child_plan,
-                visible_table_rows_only: self.request.observation_mode.visible_table_rows_only,
             },
         )?;
         if read.evidence.role.known().is_some_and(|role| {
@@ -158,19 +158,19 @@ impl LocatorTraversal {
                 read.child_read.complete,
             )
         } else {
-            let children_count = read
-                .child_read
-                .truncated()
-                .then(|| u32::try_from(read.child_read.total_count).ok())
-                .flatten()
-                .filter(|count| *count > 0);
+            let children_count = published_child_count(&read.child_read);
             self.usage.claim_edges(loaded_child_count);
             let original_viewport = self.context.window_bounds;
             self.context.window_bounds = crate::tree::element_bounds::clipped_viewport(
                 original_viewport,
                 read.attrs.role.as_deref().unwrap_or(""),
                 read.attrs.subrole.as_deref(),
-                read.attrs.bounds,
+                crate::tree::scroll_clip::clip_bounds(
+                    read.attrs.role.as_deref().unwrap_or(""),
+                    read.attrs.bounds,
+                    read.attrs.bars.horizontal,
+                    read.attrs.bars.vertical,
+                ),
             );
             let result = self.visit_children(read.child_read, (child_logical_depth, raw_depth));
             self.context.window_bounds = original_viewport;
@@ -204,7 +204,7 @@ impl LocatorTraversal {
             return Ok((Vec::new(), false));
         }
         let total = read.elements.len();
-        let source_index_offset = read.source_index_offset.unwrap_or(0);
+        let source_indices = read.source_indices;
         let mut children = Vec::new();
         let mut predecessors_complete = read.prefix_certain;
         for (child_index, child) in read.elements.into_iter().enumerate() {
@@ -223,10 +223,9 @@ impl LocatorTraversal {
                 Some(subtree) => {
                     complete &= subtree.is_complete();
                     let edge_complete = retained_edge_certainty(&mut predecessors_complete, true);
-                    let source_child_index = source_index_offset + child_index;
                     children.push(
                         subtree
-                            .with_source_child_index(source_child_index)
+                            .with_source_child_index(source_indices.index_of(child_index))
                             .with_predecessors_complete(edge_complete),
                     );
                 }
@@ -272,6 +271,15 @@ impl LocatorTraversal {
         self.arena.stats.traversal.max_raw_depth =
             self.arena.stats.traversal.max_raw_depth.max(raw_depth);
     }
+}
+
+/// A read that stopped at its element budget knows the true total. A saturated
+/// read with no count carries a one-past sentinel and is not `complete`, so it
+/// publishes nothing.
+fn published_child_count(read: &ChildRead) -> Option<u32> {
+    (read.truncated() && read.complete)
+        .then(|| u32::try_from(read.total_count).ok())
+        .flatten()
 }
 
 fn retained_edge_certainty(prefix_certain: &mut bool, retained: bool) -> bool {
@@ -322,6 +330,16 @@ mod tests {
         assert!(!complete);
         assert!(!traversal.arena.structurally_complete);
         assert!(traversal.arena.finish().is_ok());
+    }
+
+    #[test]
+    fn a_saturated_read_without_a_count_publishes_no_children_count() {
+        let mut read = ChildRead::empty(false);
+        read.elements.push(AXElement(std::ptr::null_mut()));
+        read.total_count = 2;
+        assert_eq!(published_child_count(&read), None);
+        read.complete = true;
+        assert_eq!(published_child_count(&read), Some(2));
     }
 
     #[test]

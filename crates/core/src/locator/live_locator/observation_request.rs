@@ -33,9 +33,11 @@ pub struct ObservationMode {
     /// truncated containers are annotated with `children_count` rather than
     /// descended into.
     pub skeleton: bool,
-    /// On macOS snapshots, permit AX tables to include visible rows only.
-    /// Locator reads leave this disabled so they can search the full table.
-    pub visible_table_rows_only: bool,
+    /// Only the snapshot of a whole window or application sets it. The
+    /// adapter then reads the visible rows of a long table and reports the
+    /// total in `children_count`. A drill-down, a locator and a ref proof must
+    /// see every row, so none of them sets it.
+    pub visible_rows: bool,
     /// The caller will pass Chromium's `--force-renderer-accessibility`
     /// (via the `--force-electron-a11y` CLI flag), so the adapter should not
     /// guess at guidance; it returns the tree it observed.
@@ -93,7 +95,7 @@ impl ObservationRequest {
             budget: ObservationBudget::default(),
             observation_mode: ObservationMode {
                 skeleton: options.skeleton,
-                visible_table_rows_only: true,
+                visible_rows: false,
                 force_renderer_accessibility: options.force_renderer_accessibility,
                 identity_only: false,
             },
@@ -187,25 +189,5 @@ impl ObservationRequest {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::locator::live_locator::{LocatorMaterialization, LocatorSelection};
-
-    #[test]
-    fn snapshot_allows_partial_visible_tables_but_locators_do_not() {
-        let deadline = Deadline::after(1_000).unwrap();
-        let snapshot = ObservationRequest::snapshot(&TreeOptions::default(), deadline);
-        let query = LocatorQuery::default();
-        let locator = LocatorResolveRequest {
-            selection: LocatorSelection::Count,
-            deadline,
-            max_raw_depth: 50,
-            materialization: LocatorMaterialization::None,
-            surface: None,
-        };
-        let locator = ObservationRequest::locator(&query, &locator, deadline);
-
-        assert!(snapshot.observation_mode.visible_table_rows_only);
-        assert!(!locator.observation_mode.visible_table_rows_only);
-    }
-}
+#[path = "observation_request_tests.rs"]
+mod tests;

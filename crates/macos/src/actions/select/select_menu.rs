@@ -3,8 +3,10 @@ use agent_desktop_core::{
     ErrorCode, InteractionPolicy,
 };
 
+use super::menu_open::{MenuOpenOutcome, menu_root};
 use super::select_menu_outcome::{failed_selection, needs_opening};
 use super::select_search::SelectSearch;
+use crate::system::process::process_identity::ProcessIdentity;
 use crate::tree::AXElement;
 
 const MAX_SELECT_NODES: usize = 16_384;
@@ -30,42 +32,40 @@ pub(crate) fn select_from_menu(
     let identity = require_identity(pid)?;
     let needs_opening = needs_opening(
         crate::actions::owned_menu::owned_menu_open(element, deadline) == Some(true),
-        || Ok(menu_root(pid, deadline)?.is_some()),
+        || Ok(crate::tree::surfaces::menu_element_for_pid(pid, deadline)?.is_some()),
     )?;
     let exposes_value = crate::tree::copy_value_typed(element, deadline).is_some();
-    if needs_opening && !open_menu(element, deadline)? {
-        return Err(AdapterError::new(
-            ErrorCode::ActionNotSupported,
-            "The target did not support AXShowMenu or AXPress",
-        )
-        .with_disposition(DeliverySemantics::not_delivered())
-        .with_suggestion("Use click to open the control, then snapshot the menu."));
+    if needs_opening {
+        match open_control_menu(element, pid, web_control.is_some(), deadline)? {
+            MenuOpenOutcome::Opened => {}
+            MenuOpenOutcome::NotDelivered => {
+                return Err(AdapterError::new(
+                    ErrorCode::ActionNotSupported,
+                    "The target did not open a menu with AXPress, AXShowMenu or AXOpen",
+                )
+                .with_disposition(DeliverySemantics::not_delivered())
+                .with_suggestion("Use click to open the control, then snapshot the menu."));
+            }
+            MenuOpenOutcome::DeliveredWithoutMenu => {
+                return Err(AdapterError::new(
+                    ErrorCode::ActionFailed,
+                    "The control's menu action was delivered but no menu appeared",
+                )
+                .with_disposition(DeliverySemantics::delivered_unverified())
+                .with_suggestion("Use click to open the control, then snapshot the menu."));
+            }
+        }
     }
-    let result = select_open_menu_item(pid, identity, value, web_control, deadline);
+    let result = select_open_menu_item(element, pid, identity, value, web_control, deadline);
     match result {
         Ok(_) if exposes_value => {
             verify_selected_value(element, value, deadline).map_err(after_menu_delivery)
         }
         Ok(verified) => Ok(verified),
         Err(error) => {
-            let _ = crate::actions::ax_helpers::try_ax_action_or_err(element, "AXCancel", deadline);
-            if needs_opening {
-                dismiss_open_menu(pid);
-            }
+            super::menu_open::dismiss_open_menu(element, pid);
             Err(failed_selection(needs_opening, error))
         }
-    }
-}
-
-/// Best-effort cleanup after a failed selection: a menu this call opened must not stay
-/// open, or the next select refuses to reuse it. Runs on its own short deadline because
-/// the operation deadline has usually expired by now.
-fn dismiss_open_menu(pid: i32) {
-    let Ok(cleanup) = Deadline::detached_after(500) else {
-        return;
-    };
-    if let Ok(Some(menu)) = menu_root(pid, cleanup) {
-        let _ = crate::actions::ax_helpers::try_ax_action_or_err(&menu, "AXCancel", cleanup);
     }
 }
 
@@ -127,10 +127,16 @@ pub(crate) fn select_collection_item(
 
 /// Opens the control's menu. Chromium answers `AXShowMenu` on a web `<select>` with the
 /// page's context menu, and opens the real popup only while the control is on screen, so
-/// in web content the control is scrolled into view and pressed before `AXShowMenu`.
-fn open_menu(element: &AXElement, deadline: Deadline) -> Result<bool, AdapterError> {
-    prepare(element, deadline)?;
-    if crate::tree::web_content::is_inside_web_area(element, deadline) {
+/// in web content the control is scrolled into view and pressed first; a page that draws
+/// its own list shows no menu, so the press itself counts and the list is read afterwards.
+fn open_control_menu(
+    element: &AXElement,
+    pid: i32,
+    web_control: bool,
+    deadline: Deadline,
+) -> Result<MenuOpenOutcome, AdapterError> {
+    if web_control {
+        prepare(element, deadline)?;
         let _ = crate::actions::ax_helpers::try_ax_action_or_err(
             element,
             "AXScrollToVisible",
@@ -138,20 +144,16 @@ fn open_menu(element: &AXElement, deadline: Deadline) -> Result<bool, AdapterErr
         );
         prepare(element, deadline)?;
         if crate::actions::ax_helpers::try_ax_action_or_err(element, "AXPress", deadline)? {
-            return Ok(true);
+            return Ok(MenuOpenOutcome::Opened);
         }
-        prepare(element, deadline)?;
     }
-    if crate::actions::ax_helpers::try_ax_action_or_err(element, "AXShowMenu", deadline)? {
-        return Ok(true);
-    }
-    prepare(element, deadline)?;
-    crate::actions::ax_helpers::try_ax_action_or_err(element, "AXPress", deadline)
+    super::menu_open::open_menu(element, pid, deadline)
 }
 
 fn select_open_menu_item(
+    element: &AXElement,
     pid: i32,
-    identity: crate::system::process::process_identity::ProcessIdentity,
+    identity: ProcessIdentity,
     value: &str,
     web_control: Option<&AXElement>,
     deadline: Deadline,
@@ -163,15 +165,14 @@ fn select_open_menu_item(
                 "The target process changed while selecting a menu item",
             ));
         }
-        if let Some(menu) = menu_root(pid, deadline)?
+        if let Some(menu) = menu_root(element, pid, deadline)?
             && let Some(candidate) =
                 find_named_descendant(&menu, value, deadline, SelectSearch::MenuItem)?
         {
-            let verified = activate_menu_item(&candidate, deadline)?;
-            return if verified {
+            return if activate_menu_item(&candidate, deadline)? {
                 Ok(true)
             } else {
-                wait_for_menu_to_close(pid, deadline)
+                wait_for_menu_to_close(element, pid, deadline)
             };
         }
         if let Some(control) = web_control
@@ -334,14 +335,18 @@ fn press_candidate(candidate: &AXElement, deadline: Deadline) -> Result<bool, Ad
     crate::actions::ax_helpers::try_ax_action_or_err(candidate, "AXPress", deadline)
 }
 
-fn wait_for_menu_to_close(pid: i32, deadline: Deadline) -> Result<bool, AdapterError> {
-    menu_closed_after_press(|| Ok(menu_root(pid, deadline)?.is_some()), deadline)
+fn wait_for_menu_to_close(
+    element: &AXElement,
+    pid: i32,
+    deadline: Deadline,
+) -> Result<bool, AdapterError> {
+    menu_closed_after_press(
+        || Ok(menu_root(element, pid, deadline)?.is_some()),
+        deadline,
+    )
 }
 
-/// The item was already pressed, so a menu read that fails afterwards (a
-/// surface search that runs out of budget once the window redraws) leaves
-/// the press unverified; it is not evidence that the application stopped
-/// answering.
+/// The item was already pressed, so a failed menu read leaves the press unverified.
 fn menu_closed_after_press(
     mut menu_open: impl FnMut() -> Result<bool, AdapterError>,
     deadline: Deadline,
@@ -361,11 +366,6 @@ fn menu_closed_after_press(
     }
 }
 
-fn menu_root(pid: i32, deadline: Deadline) -> Result<Option<AXElement>, AdapterError> {
-    let instant = deadline;
-    crate::tree::surfaces::menu_element_for_pid(pid, instant)
-}
-
 fn require_pid(element: &AXElement, deadline: Deadline) -> Result<i32, AdapterError> {
     crate::system::app::app_ops::pid_from_element(element, deadline).ok_or_else(|| {
         AdapterError::new(
@@ -375,10 +375,8 @@ fn require_pid(element: &AXElement, deadline: Deadline) -> Result<i32, AdapterEr
     })
 }
 
-fn require_identity(
-    pid: i32,
-) -> Result<crate::system::process::process_identity::ProcessIdentity, AdapterError> {
-    crate::system::process::process_identity::ProcessIdentity::capture(pid)?.ok_or_else(|| {
+fn require_identity(pid: i32) -> Result<ProcessIdentity, AdapterError> {
+    ProcessIdentity::capture(pid)?.ok_or_else(|| {
         AdapterError::new(
             ErrorCode::AppUnresponsive,
             "The target process exited before menu selection",
@@ -386,7 +384,7 @@ fn require_identity(
     })
 }
 
-fn prepare(element: &AXElement, deadline: Deadline) -> Result<(), AdapterError> {
+pub(super) fn prepare(element: &AXElement, deadline: Deadline) -> Result<(), AdapterError> {
     crate::tree::properties::attributes::set_messaging_timeout(element, deadline)
 }
 
