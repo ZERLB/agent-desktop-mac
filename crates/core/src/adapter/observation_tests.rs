@@ -1,5 +1,5 @@
 use super::*;
-use crate::{adapter::SnapshotSurface, refs::RefEntry};
+use crate::{ErrorCode, adapter::SnapshotSurface, refs::RefEntry};
 use std::{sync::Mutex, time::Duration};
 
 struct TimedResolver {

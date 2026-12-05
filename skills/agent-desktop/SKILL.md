@@ -48,8 +48,8 @@ permission prompts or a visible setup guide.
    `disposition.retry` is `safe`, and follow `recovery.strategy`.
    Recovery guidance never overrides the headless rule.
 
-`get` can fall back to saved values, names, bounds, or states, and `is` can use saved states.
-Only `get` bounds report `live`; use a fresh snapshot for post-action proof.
+`get` can fall back to saved values, names, bounds, or states (`--property url` never: it reads
+the link's destination or `null`), and `is` can use saved states. Only `get` bounds report `live`; use a fresh snapshot for post-action proof.
 
 Fast path: one observation, then one call per step. These forms cover most tasks;
 replace `<...>` with values from real output and use `--help` only for anything else.
