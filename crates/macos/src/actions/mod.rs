@@ -32,6 +32,10 @@ pub(crate) mod select;
 pub(crate) mod toggle_state;
 pub(crate) mod type_text;
 mod web_keyboard;
+#[cfg(target_os = "macos")]
+pub(crate) mod window_click;
+#[cfg(target_os = "macos")]
+mod window_click_policy;
 
 pub(crate) use delivery_tracker::DeliveryTracker;
 pub(crate) use dispatch::perform_action;

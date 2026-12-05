@@ -22,9 +22,12 @@ if [ "$SHOULD_RELEASE" = true ] || [ "$NEEDS_GITHUB_RELEASE" = true ]; then
       echo "Existing tag ${TAG_NAME} has inconsistent version metadata" >&2
       exit 1
     fi
-    git show "${SOURCE_SHA}:CHANGELOG.md" | node "${SCRIPT_DIR}/release-notes.js" "$VERSION" - >/dev/null
+    git show "${SOURCE_SHA}:CHANGELOG.md" | node "${SCRIPT_DIR}/release-notes.js" --allow-missing-contributors "$VERSION" - >/dev/null
   else
     node "${SCRIPT_DIR}/release-notes.js" "$VERSION" >/dev/null
+  fi
+  bash "${SCRIPT_DIR}/wait-release-checks.sh" "$SOURCE_SHA"
+  if ! git rev-parse --verify "refs/tags/${TAG_NAME}" >/dev/null 2>&1; then
     gh api "repos/${GH_REPO}/git/refs" -f "ref=refs/tags/${TAG_NAME}" -f "sha=${SOURCE_SHA}"
   fi
 fi

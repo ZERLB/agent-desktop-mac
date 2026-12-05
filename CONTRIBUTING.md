@@ -5,7 +5,7 @@ agent-desktop is a Rust CLI and C library. It reads native accessibility trees a
 ## Contributions that fit
 
 - Bug fixes, such as wrong JSON output, incorrect ref resolution, or `STALE_REF` on a stable target.
-- New commands. Follow the steps in the Architecture section of [AGENTS.md](AGENTS.md#architecture).
+- New commands. Add the command, then run `bash scripts/verify.sh`; the contract tests in `src/cli/contract_command_surface_tests.rs` fail until every surface is wired.
 - Platform adapter fixes and features for macOS, Windows and Linux. Each adapter implements `PlatformAdapter`.
 - App-specific quirks, such as Electron or game engine edge cases, documented under `skills/`.
 - Docs and skill files. Keep `skills/agent-desktop*/` accurate when behavior changes.
@@ -103,7 +103,7 @@ SKIP_PRECOMMIT=1 git commit -m "..."
 
 ## Engineering rules
 
-[AGENTS.md](AGENTS.md) holds the engineering rules for people and coding agents. They cover Conventional Commits, the 400-line cap per Rust file, no inline comments, one domain type per file, error handling, core isolation and the steps for adding a command. The hook and CI enforce most of them.
+[AGENTS.md](AGENTS.md) holds the architecture, refs and output rules. The source checks enforce the rest: `scripts/check-rust-file-size.sh` (400-line cap, no non-doc comments), `scripts/check-architecture.sh` (layout, dependencies, test placement) and `scripts/check-no-app-names.sh`. Conventional Commits and the release steps are below. Run `bash scripts/verify.sh` before pushing.
 
 Skills stay in sync. A new command or a changed CLI flag must update the matching skill. Cross-platform behavior goes in `skills/agent-desktop/`. Platform behavior goes in `skills/agent-desktop-macos/`, `skills/agent-desktop-windows/` or `skills/agent-desktop-linux/`. C ABI changes go in `skills/agent-desktop-ffi/`. The binary embeds these skills and agents read them, so they must match the code.
 
@@ -135,7 +135,18 @@ Security vulnerabilities: do not open a public issue. Follow [SECURITY.md](SECUR
 
 ## Writing with AI coding agents
 
-If an AI coding agent writes any prose in your contribution (docs, READMEs, skills, changelog entries, commit messages, PR descriptions or issues), it must use the [`technical-writer` skill](.agents/skills/technical-writer/SKILL.md). The skill sets the repo's voice and asks agents to check technical claims against the source. AGENTS.md tells agents to use it.
+If an AI coding agent writes any prose in your contribution (docs, READMEs, skills, changelog entries, commit messages, PR descriptions or issues), it must use the [`technical-writer` skill](.agents/skills/technical-writer/SKILL.md). The skill sets the repo's voice and asks agents to check technical claims against the source. The workflow rules below are read on demand, not injected into an agent's context.
+
+### Agent workflow
+
+- Build it; do not defer it. "Harder than expected" and "the PR is already large" are not reasons to defer. Defer only when the platform makes it impossible, the infrastructure does not exist, or it would break a stated invariant, and name which one. Measure before you defer. Reducing scope is the owner's call: if the work cannot land, say so and stop. Write each deferral into the PR description with the evidence that forced it.
+- Fix the root cause, not the reported instance. Find every other place the same cause can produce the same failure, and cover them all with one change.
+- Verify the real thing. A passing test suite is not proof the change works: run the command and check the outcome. Add a test only when it guards behavior that could break and nothing else would catch it.
+- Do not add `unwrap()`, `expect()` or `panic!` to production paths; propagate with `?` or match.
+- Commit, push, or open a PR only when asked. Use Conventional Commits, and never add AI attribution or `Co-Authored-By` trailers.
+- A release is one PR that bumps the workspace version in `Cargo.toml`, `Cargo.lock`, `npm/package.json`, `CHANGELOG.md` and `apps/docs/content/docs/changelog.mdx` together; `docs/releasing.md` has the steps.
+- Check every substantive change for latency against the merge base (`bash scripts/verify.sh perf`, or the probe method in `probes/windows/FINDINGS.md` on Windows). A latency change must be intended and explained.
+- Dogfood every platform surface as a stranger: the operator gets the shipped skill and the built binary, nothing else. Run every example in the shipped docs verbatim. A report with no findings is a failed dogfood. Read every step's `ok`, wait with the tool's own wait primitives, confirm a failure twice, and give every finding one disposition: fixed here with an invert-verified test, owned elsewhere, or accepted with a reason. Reports and their evidence stay out of version control.
 
 ## License
 

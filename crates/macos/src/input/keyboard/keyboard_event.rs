@@ -1,3 +1,5 @@
+use super::held_keys::{HeldKeys, KeySink};
+use super::key_plan::KeyStep;
 use agent_desktop_core::{AdapterError, Deadline, ErrorCode};
 use core_graphics::event::{CGEvent, CGEventFlags, CGEventTapLocation};
 use core_graphics::event_source::{CGEventSource, CGEventSourceStateID};
@@ -12,20 +14,31 @@ const LINE_FEED: u16 = 0x0A;
 const RETURN_KEY_CODE: u16 = 36;
 
 pub(crate) fn post_key(
-    key_code: u16,
-    flags: CGEventFlags,
+    steps: &[KeyStep],
     target_pid: Option<i32>,
     deadline: Deadline,
-    progress: (usize, usize),
 ) -> Result<(), AdapterError> {
-    let mut delivery = crate::actions::DeliveryTracker::from_delivered_units(progress.0);
-    ensure_budget(deadline, progress.1, delivery)?;
-    let source = event_source().map_err(|error| delivery.annotate(error))?;
-    let down = create_key_event(&source, key_code, true, flags)
+    let mut delivery = crate::actions::DeliveryTracker::default();
+    ensure_budget(deadline, 1, delivery)?;
+    let events = event_source()
+        .and_then(|source| key_events(&source, steps))
         .map_err(|error| delivery.annotate(error))?;
-    let up = create_key_event(&source, key_code, false, flags)
-        .map_err(|error| delivery.annotate(error))?;
-    post_pair((down, up), target_pid, deadline, &mut delivery, progress.1)
+    post_pairs(events, target_pid, deadline, &mut delivery, 1)
+}
+
+fn key_events(
+    source: &CGEventSource,
+    steps: &[KeyStep],
+) -> Result<Vec<(CGEvent, CGEvent)>, AdapterError> {
+    steps
+        .iter()
+        .map(|step| {
+            Ok((
+                create_key_event(source, step.key_code, true, step.down_flags)?,
+                create_key_event(source, step.key_code, false, step.up_flags)?,
+            ))
+        })
+        .collect()
 }
 
 pub(crate) fn post_text(
@@ -100,7 +113,13 @@ fn post_chunks(
         }
         let up = create_key_event(&source, key_code, false, flags)
             .map_err(|error| delivery.annotate(error))?;
-        post_pair((down, up), Some(target_pid), deadline, &mut delivery, total)?;
+        post_pairs(
+            vec![(down, up)],
+            Some(target_pid),
+            deadline,
+            &mut delivery,
+            total,
+        )?;
     }
     Ok(())
 }
@@ -138,41 +157,40 @@ fn preflight_plan(
     Ok(())
 }
 
-fn post_pair(
-    events: (CGEvent, CGEvent),
+fn post_pairs(
+    events: Vec<(CGEvent, CGEvent)>,
     target_pid: Option<i32>,
     deadline: Deadline,
     delivery: &mut crate::actions::DeliveryTracker,
     total: usize,
 ) -> Result<(), AdapterError> {
-    ensure_budget(deadline, total, *delivery)?;
-    let (down, up) = events;
-    let mut release = KeyReleaseGuard {
-        event: Some(up),
-        target_pid,
-    };
-    post(&down, target_pid);
-    delivery.mark_delivered();
+    let mut held = HeldKeys::new(CgEventSink { target_pid });
+    for (down, up) in events {
+        ensure_budget(deadline, total, *delivery)?;
+        held.press(&down, up)
+            .map_err(|error| delivery.annotate(error))?;
+        delivery.mark_delivered();
+    }
     sleep_bounded(deadline, KEY_SETTLE, *delivery, total)?;
-    let up = release
-        .event
-        .take()
-        .ok_or_else(|| AdapterError::internal("Keyboard release guard lost its key-up event"))
+    held.release_all()
         .map_err(|error| delivery.annotate(error))?;
-    post(&up, target_pid);
     ensure_budget(deadline, total, *delivery)
 }
 
-struct KeyReleaseGuard {
-    event: Option<CGEvent>,
+struct CgEventSink {
     target_pid: Option<i32>,
 }
 
-impl Drop for KeyReleaseGuard {
-    fn drop(&mut self) {
-        if let Some(event) = self.event.take() {
-            post(&event, self.target_pid);
-        }
+impl KeySink for CgEventSink {
+    type Event = CGEvent;
+
+    fn post(&mut self, event: &CGEvent) -> Result<(), AdapterError> {
+        post(event, self.target_pid);
+        Ok(())
+    }
+
+    fn settle(&mut self) {
+        std::thread::sleep(KEY_SETTLE);
     }
 }
 
@@ -293,72 +311,5 @@ fn text_too_large() -> AdapterError {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn text_chunks_preserve_unicode_without_splitting_surrogates() {
-        let text = format!("{}😀tail", "a".repeat(TEXT_CHUNK_UTF16 - 1));
-        let chunks = text_chunks(&text).unwrap();
-        let roundtrip = String::from_utf16(&chunks.concat()).unwrap();
-
-        assert_eq!(roundtrip, text);
-        assert!(chunks.iter().all(|chunk| chunk.len() <= TEXT_CHUNK_UTF16));
-    }
-
-    #[test]
-    fn text_units_send_each_code_unit_alone_and_roundtrip() {
-        let text = "ñé¿😀 a";
-        let units = text_units(text).unwrap();
-        let roundtrip = String::from_utf16(&units.concat()).unwrap();
-
-        assert_eq!(roundtrip, text);
-        assert_eq!(units.len(), text.encode_utf16().count());
-        assert!(units.iter().all(|unit| unit.len() == 1));
-    }
-
-    #[test]
-    fn line_breaks_become_shift_return_only_in_multiline_fields() {
-        let units = text_units("uno\r\ndos\rtres").unwrap();
-        let breaks = units
-            .iter()
-            .filter(|unit| line_break_key(unit, true).is_some())
-            .count();
-
-        assert_eq!(breaks, 2, "CRLF and CR each make one line break");
-        assert_eq!(
-            line_break_key(&[LINE_FEED], true),
-            Some((RETURN_KEY_CODE, CGEventFlags::CGEventFlagShift))
-        );
-        assert_eq!(line_break_key(&[LINE_FEED], false), None);
-        assert_eq!(line_break_key(&[u16::from(b'a')], true), None);
-    }
-
-    #[test]
-    fn unit_delivery_fits_the_default_type_timeout() {
-        let text = "x".repeat(200);
-        let default_type_timeout = Deadline::after(5_000 + 30 * 200).unwrap();
-
-        assert!(preflight_text_by_unit(&text, default_type_timeout).is_ok());
-    }
-
-    #[test]
-    fn text_budget_rejects_unbounded_payloads() {
-        let text = "x".repeat(MAX_TEXT_UTF16 + 1);
-        let error = text_chunks(&text).expect_err("oversized text must fail before CGEvent");
-
-        assert_eq!(error.code, ErrorCode::InvalidArgs);
-    }
-
-    #[test]
-    fn impossible_delivery_deadline_fails_before_input() {
-        let deadline = Deadline::after(1).unwrap();
-        let error = preflight_text("payload", deadline).expect_err("deadline must reject plan");
-
-        assert_eq!(error.code, ErrorCode::Timeout);
-        assert_eq!(
-            error.disposition,
-            agent_desktop_core::DeliverySemantics::not_delivered()
-        );
-    }
-}
+#[path = "keyboard_event_tests.rs"]
+mod tests;

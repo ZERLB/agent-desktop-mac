@@ -62,6 +62,15 @@ without requiring historical notes to adopt the new format.
 For a pending new release, preparation rejects missing, malformed, empty, or wrong-version notes,
 including missing or invalid contributor entries, before creating the release tag.
 
+Before creating a tag or building release artifacts, the workflow waits up to 60 minutes for CI and
+Supply Chain push runs on `main` to succeed for the exact release source commit. Main runs no longer cancel
+each other, so a later merge cannot cancel the run being awaited. A failed run blocks the release. A cancelled
+run fails at once and names the commit to rerun. A transient GitHub API error is retried three times before it
+blocks the release, and missing or unfinished checks wait until they pass or the wait times out. A workflow
+named in the wait script that no longer exists in `.github/workflows` fails preparation at once instead of waiting.
+Retries of an existing tag check that tag's commit, even when `main` has advanced. Rerun failed checks
+for that commit before retrying Release.
+
 The workflow builds and checks the native CLI and FFI archives, bundles the CLI executables into npm,
 and publishes npm through trusted publishing (OIDC). The npm job runs in the `Release` environment,
 so a reviewer approves it in the workflow run before it publishes.
