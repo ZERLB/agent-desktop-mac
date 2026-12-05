@@ -70,6 +70,12 @@ mod imp {
         pid: Option<i32>,
         deadline: Deadline,
     ) -> Result<Option<Rect>, AdapterError> {
+        let pid = match pid {
+            Some(pid) => Some(pid),
+            None => crate::system::window::window_focused_app::focused_application_pid(deadline)
+                .ok()
+                .flatten(),
+        };
         let owner = match pid {
             Some(pid) => crate::tree::element_for_pid(pid),
             None => AXElement(unsafe { accessibility_sys::AXUIElementCreateSystemWide() }),

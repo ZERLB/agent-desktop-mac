@@ -10,6 +10,7 @@ pub(crate) mod stack_window;
 pub(crate) mod window_address;
 pub(crate) mod window_ax_state;
 pub(crate) mod window_bridge;
+pub(crate) mod window_focused_app;
 pub(crate) mod window_frame;
 pub(crate) mod window_frame_place;
 pub(crate) mod window_front;
