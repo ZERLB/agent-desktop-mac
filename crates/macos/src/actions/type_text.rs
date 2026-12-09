@@ -1,8 +1,11 @@
+use agent_desktop_core::actions::TypingMode;
+use agent_desktop_core::typing::{TypingDetails, TypingEvidence, TypingReport, execute};
 use agent_desktop_core::{
-    ActionStep, AdapterError, Deadline, DeliverySemantics, ErrorCode, InteractionPolicy,
+    ActionRequest, ActionResult, ActionStep, AdapterError, Deadline, DeliverySemantics, ErrorCode,
     StepMechanism,
 };
 
+use crate::input::keyboard;
 use crate::tree::AXElement;
 
 /// Types `text` into a text control. Headless, the text is inserted at the selection
@@ -20,31 +23,45 @@ use crate::tree::AXElement;
 pub(crate) fn execute_type(
     element: &AXElement,
     text: &str,
-    policy: InteractionPolicy,
+    request: &ActionRequest,
     deadline: Deadline,
-) -> Result<ActionStep, AdapterError> {
+) -> Result<ActionResult, AdapterError> {
     let Some(role) = text_target_role(element, deadline)? else {
         return Err(AdapterError::new(
             ErrorCode::ActionNotSupported,
             "Type requires a text field, secure text field, or combo box",
         ));
     };
-    if policy.is_headed() {
-        crate::actions::physical_keyboard::type_text(element, text, policy, deadline)?;
-        return Ok(
-            ActionStep::succeeded(crate::actions::cell_editor::TYPE_LABEL)
-                .with_mechanism(StepMechanism::PhysicalSynthetic)
-                .with_verified(false),
-        );
+    let headed = request.policy.is_headed();
+    let focused = !headed && crate::actions::cell_editor::holds_focus(element, deadline)?;
+    if crate::actions::echo_typing::should_echo(request.typing_mode, headed || focused) {
+        return echo_type(element, text, request, deadline);
     }
-    if crate::actions::cell_editor::holds_focus(element, deadline)? {
+    let step = if headed {
+        crate::actions::physical_keyboard::type_text(element, text, request.policy, deadline)?;
+        keyboard_step()
+    } else if focused {
         crate::actions::background_keyboard::type_text(element, text, deadline)?;
-        return Ok(
-            ActionStep::succeeded(crate::actions::cell_editor::TYPE_LABEL)
-                .with_mechanism(StepMechanism::PhysicalSynthetic)
-                .with_verified(false),
-        );
+        keyboard_step()
+    } else {
+        type_without_keyboard_focus(element, text, &role, deadline)?
+    };
+    let result = ActionResult::from_execution(&request.action, vec![step]);
+    if request.typing_mode == TypingMode::EchoPaced {
+        let report = unavailable(usize::from(!text.is_empty()));
+        return Ok(result.with_details(serde_json::json!({
+            "typing": TypingDetails::from_report(&report),
+        })));
     }
+    Ok(result)
+}
+
+fn type_without_keyboard_focus(
+    element: &AXElement,
+    text: &str,
+    role: &str,
+    deadline: Deadline,
+) -> Result<ActionStep, AdapterError> {
     let web = crate::tree::web_content::is_inside_web_area(element, deadline);
     let _keyboard = web.then(|| claim_keyboard(element, deadline)).flatten();
     let append = web && !crate::tree::web_content::focus_text_control_for_typing(element, deadline);
@@ -53,7 +70,7 @@ pub(crate) fn execute_type(
             element,
             text,
             append,
-            !is_single_line(&role),
+            !is_single_line(role),
             deadline,
         )?
     {
@@ -66,7 +83,7 @@ pub(crate) fn execute_type(
     }
     let (before, selection) = value_and_selection(element, deadline);
     let unfocused_single_line = !web
-        && is_single_line(&role)
+        && is_single_line(role)
         && crate::tree::copy_bool_attr(element, "AXFocused", deadline) != Some(true);
     if !unfocused_single_line {
         match insert_selected_text(element, text, deadline) {
@@ -77,7 +94,7 @@ pub(crate) fn execute_type(
             Ok(()) => return Ok(semantic_step("AXSelectedText")),
             Err(error)
                 if error.disposition == DeliverySemantics::not_delivered()
-                    && is_single_line(&role) => {}
+                    && is_single_line(role) => {}
             Err(error) => return Err(error),
         }
     }
@@ -94,6 +111,60 @@ pub(crate) fn execute_type(
         return Err(error);
     }
     Ok(semantic_step("AXValue"))
+}
+
+fn echo_type(
+    element: &AXElement,
+    text: &str,
+    request: &ActionRequest,
+    deadline: Deadline,
+) -> Result<ActionResult, AdapterError> {
+    keyboard::preflight_text(text, deadline)?;
+    let result = ActionResult::from_execution(&request.action, vec![keyboard_step()]);
+    let Some(mut target) = crate::actions::echo_typing::prepare(element, request.policy, deadline)?
+    else {
+        send_without_echo(element, text, request, deadline)?;
+        return unavailable(sent_chunks(text)).apply(result);
+    };
+    let report = execute(text, deadline, &mut target).map_err(|error| target.annotate(error))?;
+    if crate::actions::echo_typing::needs_blind_send(&report) {
+        send_without_echo(element, text, request, deadline)
+            .map_err(|error| target.annotate(error))?;
+        return unavailable(sent_chunks(text)).apply(result);
+    }
+    report.apply(result)
+}
+
+fn send_without_echo(
+    element: &AXElement,
+    text: &str,
+    request: &ActionRequest,
+    deadline: Deadline,
+) -> Result<(), AdapterError> {
+    if request.policy.is_headed() {
+        crate::actions::physical_keyboard::type_text(element, text, request.policy, deadline)
+    } else {
+        crate::actions::background_keyboard::type_text(element, text, deadline)
+    }
+}
+
+fn sent_chunks(text: &str) -> usize {
+    keyboard::text_chunks(text).map_or(1, |chunks| chunks.len())
+}
+
+fn unavailable(chunks: usize) -> TypingReport {
+    TypingReport {
+        chunks,
+        confirmed_units: 0,
+        p50_echo_ms: None,
+        evidence: TypingEvidence::Unavailable,
+    }
+}
+
+fn keyboard_step() -> ActionStep {
+    ActionStep::succeeded(crate::actions::cell_editor::TYPE_LABEL)
+        .with_mechanism(StepMechanism::PhysicalSynthetic)
+        .with_verified(false)
 }
 
 /// Typed web text arrives as keys posted to the process, which reach its key

@@ -104,17 +104,14 @@ fn post_chunks(
             )))
         })?;
         let source = event_source().map_err(|error| delivery.annotate(error))?;
-        let key = line_break_key(&chunk, shift_return_line_breaks);
-        let (key_code, flags) = key.unwrap_or((0, CGEventFlags::empty()));
-        let down = create_key_event(&source, key_code, true, flags)
-            .map_err(|error| delivery.annotate(error))?;
-        if key.is_none() {
-            down.set_string_from_utf16_unchecked(&chunk);
+        let events = match line_break_key(&chunk, shift_return_line_breaks) {
+            Some((key_code, flags)) => create_key_event(&source, key_code, true, flags)
+                .and_then(|down| Ok((down, create_key_event(&source, key_code, false, flags)?))),
+            None => unicode_key_pair(&source, &chunk),
         }
-        let up = create_key_event(&source, key_code, false, flags)
-            .map_err(|error| delivery.annotate(error))?;
+        .map_err(|error| delivery.annotate(error))?;
         post_pairs(
-            vec![(down, up)],
+            vec![events],
             Some(target_pid),
             deadline,
             &mut delivery,
@@ -157,6 +154,26 @@ fn preflight_plan(
     Ok(())
 }
 
+pub(super) fn post_unicode_chunk(
+    chunk: &[u16],
+    target_pid: i32,
+    deadline: Deadline,
+    delivery: &mut crate::actions::DeliveryTracker,
+) -> Result<(), AdapterError> {
+    if deadline.is_expired() {
+        return Err(delivery.annotate(deadline.timeout_error()));
+    }
+    let source = event_source().map_err(|error| delivery.annotate(error))?;
+    let (down, up) = unicode_key_pair(&source, chunk).map_err(|error| delivery.annotate(error))?;
+    let mut held = HeldKeys::new(CgEventSink {
+        target_pid: Some(target_pid),
+    });
+    held.press(&down, up)
+        .map_err(|error| delivery.annotate(error))?;
+    delivery.mark_delivered();
+    held.release_all().map_err(|error| delivery.annotate(error))
+}
+
 fn post_pairs(
     events: Vec<(CGEvent, CGEvent)>,
     target_pid: Option<i32>,
@@ -192,6 +209,16 @@ impl KeySink for CgEventSink {
     fn settle(&mut self) {
         std::thread::sleep(KEY_SETTLE);
     }
+}
+
+fn unicode_key_pair(
+    source: &CGEventSource,
+    chunk: &[u16],
+) -> Result<(CGEvent, CGEvent), AdapterError> {
+    let down = create_key_event(source, 0, true, CGEventFlags::empty())?;
+    down.set_string_from_utf16_unchecked(chunk);
+    let up = create_key_event(source, 0, false, CGEventFlags::empty())?;
+    Ok((down, up))
 }
 
 fn create_key_event(
@@ -252,7 +279,7 @@ fn ensure_budget(
     )
 }
 
-fn text_chunks(text: &str) -> Result<Vec<Vec<u16>>, AdapterError> {
+pub(super) fn text_chunks(text: &str) -> Result<Vec<Vec<u16>>, AdapterError> {
     let _ = planned_chunk_count(text)?;
     let mut chunks = Vec::new();
     let mut current = Vec::with_capacity(TEXT_CHUNK_UTF16);

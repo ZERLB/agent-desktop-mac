@@ -153,6 +153,13 @@ fn run_readback_action(
         }
         result
     });
+    let execution = match execution {
+        Ok(result) => match typing::finish_if_echo(result, &action, adapter, handle, deadline) {
+            std::ops::ControlFlow::Break(done) => return Ok(done),
+            std::ops::ControlFlow::Continue(result) => Ok(result),
+        },
+        Err(error) => Err(error),
+    };
     if execution
         .as_ref()
         .is_err_and(|error| error.disposition == DeliverySemantics::not_delivered())
@@ -273,8 +280,7 @@ fn mismatch_error(action: &Action) -> AdapterError {
         return error.with_suggestion(format!(
             "Some fields, often in Chromium and Electron apps, accept typed text without applying it. \
              Read the field with 'get'. A plain field takes the full intended value with 'set-value'; \
-             a rich editor (chat box, document body) applies only key events: click it, then retry \
-             'type'. {}",
+             a rich editor (chat box, document body) takes only keys: click it, then retry 'type'. {}",
             crate::headed_mode_suggestion("types with the physical keyboard in the user's window")
         ));
     }
@@ -382,6 +388,8 @@ fn verification_error(
 
 #[path = "post_action_replaced.rs"]
 mod replaced;
+#[path = "post_action_typing.rs"]
+mod typing;
 
 #[cfg(test)]
 #[path = "post_action_tests.rs"]
