@@ -7,7 +7,7 @@ use agent_desktop_core::{
 };
 
 use super::introspection_has_children;
-use super::tests::{BACKEND, dialog, own_backend_name, refused};
+use super::tests::{BACKEND, dialog, idle_backend, own_backend_name, refused};
 
 struct ActivePortalRequest;
 
@@ -16,7 +16,9 @@ impl ActivePortalRequest {
     fn close(&self) {}
 }
 
-fn own_active_portal_request(seam: &AtspiSeam) -> (zbus::Connection, Vec<(String, String)>) {
+pub(super) fn own_active_portal_request(
+    seam: &AtspiSeam,
+) -> (zbus::Connection, Vec<(String, String)>) {
     let owner = zbus::block_on(
         zbus::connection::Builder::address(seam.session_address())
             .expect("the session address parses")
@@ -38,7 +40,9 @@ struct IdlePortalBackend;
 #[zbus::interface(name = "org.freedesktop.impl.portal.RemoteDesktop")]
 impl IdlePortalBackend {}
 
-fn own_idle_backend_and_store(seam: &AtspiSeam) -> (zbus::Connection, Vec<(String, String)>) {
+pub(super) fn own_idle_backend_and_store(
+    seam: &AtspiSeam,
+) -> (zbus::Connection, Vec<(String, String)>) {
     let owner = zbus::block_on(
         zbus::connection::Builder::address(seam.session_address())
             .expect("the session address parses")
@@ -55,6 +59,9 @@ fn own_idle_backend_and_store(seam: &AtspiSeam) -> (zbus::Connection, Vec<(Strin
 }
 use super::x11_tests::{consent_window, lease, x11};
 use super::{refuse_consent_surface_at, refuse_focused_consent_surface};
+use crate::actions::select::select_route::{LivePointer, Pointer};
+use crate::input::physical::target_keyboard::press_key_global_steps;
+use crate::input::physical::target_world::LiveWorld;
 use crate::system::display::session_capabilities::{DesktopTransport, SessionCapabilities};
 use crate::system::focus::escape_popup::close_transient_surface;
 use crate::system::focus::key_dispatch::{press_key_for_app, press_key_for_window};
@@ -213,6 +220,49 @@ fn escape_popup_on_a_backend_owner_is_refused_before_the_popup_is_touched() {
 }
 
 #[test]
+fn a_select_escape_on_a_backend_owner_is_refused_before_any_key() {
+    drive(
+        &format!("{TEST}a_select_escape_on_a_backend_owner_is_refused_before_any_key"),
+        &[],
+        own_active_portal_request,
+        |scene: &Scene| {
+            let interaction = lease(scene);
+            let pointer = LivePointer {
+                bus: &scene.bus,
+                lease: &interaction,
+                policy: InteractionPolicy::headed(),
+            };
+            refused(
+                pointer
+                    .escape()
+                    .expect_err("an escape into a backend owner is refused"),
+            );
+        },
+    );
+}
+
+#[test]
+fn a_global_press_on_a_backend_owner_is_refused_before_any_key() {
+    drive(
+        &format!("{TEST}a_global_press_on_a_backend_owner_is_refused_before_any_key"),
+        &[],
+        own_active_portal_request,
+        |scene: &Scene| {
+            let interaction = lease(scene);
+            let world = LiveWorld::with_caps(&scene.bus, &interaction, Arc::new(wayland()));
+            let combo = KeyCombo {
+                key: "return".to_owned(),
+                modifiers: Vec::new(),
+            };
+            refused(
+                press_key_global_steps(&world, &combo, scene.deadline())
+                    .expect_err("a global press into a backend owner is refused"),
+            );
+        },
+    );
+}
+
+#[test]
 fn shell_control_click_on_a_backend_owner_is_refused_before_the_click() {
     drive(
         &format!("{TEST}shell_control_click_on_a_backend_owner_is_refused_before_the_click"),
@@ -273,6 +323,26 @@ fn idle_portal_backend_and_permission_store_do_not_block_wayland_input() {
                 .expect("idle backend and PermissionStore allow Wayland keyboard input");
             refuse_consent_surface_at(&caps, &[&ON_DIALOG], scene.deadline())
                 .expect("idle backend and PermissionStore allow Wayland pointer input");
+        },
+    );
+}
+
+#[test]
+fn wayland_input_is_refused_while_a_registered_backend_has_a_pending_request() {
+    drive(
+        &format!("{TEST}wayland_input_is_refused_while_a_registered_backend_has_a_pending_request"),
+        &[idle_backend()],
+        own_active_portal_request,
+        |scene: &Scene| {
+            let caps = wayland();
+            refused(
+                refuse_focused_consent_surface(&caps, scene.deadline())
+                    .expect_err("a hidden backend frame does not rule out shell consent"),
+            );
+            refused(
+                refuse_consent_surface_at(&caps, &[&ON_DIALOG, &BESIDE], scene.deadline())
+                    .expect_err("pending backend consent blocks pointer and drag input"),
+            );
         },
     );
 }

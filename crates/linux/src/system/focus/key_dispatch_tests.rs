@@ -152,7 +152,7 @@ fn a_gate_that_refuses_sends_nothing_on_either_session() {
 }
 
 #[test]
-fn on_wayland_the_gate_is_the_frame_alone_and_the_press_goes_through_remote_desktop() {
+fn only_an_x11_route_has_the_display_measure_and_seat_routes_name_their_step() {
     let step = physical_step(&Route::MutterRemoteDesktop, "press_key");
     assert_eq!(step.label(), "RemoteDesktop.press_key");
     assert!(display_active(&Route::PortalScreenshot, None, PID));
@@ -182,8 +182,9 @@ fn an_inactive_wayland_press_offers_manual_focus_then_a_supported_retry() {
         "{hint}"
     );
     let xorg = Xorg::start();
+    let consent = || Ok(());
     crate::input::physical::target_keyboard::press_key_global_steps(
-        &xorg.world(),
+        &xorg.world().consent_verdict(&consent),
         &combo(),
         deadline(30_000),
     )

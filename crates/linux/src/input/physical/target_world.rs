@@ -25,10 +25,11 @@ pub(crate) fn validate_pointer_receiver(
     deadline: Deadline,
 ) -> Result<(), AdapterError> {
     let _scope = crate::system::window::surface_share::SurfaceScope::open();
+    let point = point.clone().pixel();
     let placed =
         crate::tree::live_read::live_offscreen::pointer_placement(bus, caps, element, deadline);
     crate::input::physical::physical_aim::validate(
-        point,
+        &point,
         &placed,
         element.scroll_container().is_some(),
     )?;
@@ -61,7 +62,7 @@ pub(crate) fn validate_pointer_receiver(
         };
     match verdict {
         HitTestResult::ReachesTarget => {
-            crate::system::process::consent_surface::refuse_consent_surface_at(caps, &[point], deadline)
+            crate::system::process::consent_surface::refuse_consent_surface_at(caps, &[&point], deadline)
         }
         HitTestResult::InterceptedBy { role, name, bounds } => Err(AdapterError::new(
             ErrorCode::ActionFailed,
@@ -90,12 +91,17 @@ pub(crate) fn validate_pointer_receiver(
 #[cfg(test)]
 type CheckHook<'a> = (&'a dyn Fn(u32), std::cell::Cell<u32>);
 
+#[cfg(test)]
+type ConsentHook<'a> = &'a dyn Fn() -> Result<(), AdapterError>;
+
 pub(crate) struct LiveWorld<'a> {
     bus: &'a SharedBus,
     lease: &'a InteractionLease,
     caps: Arc<SessionCapabilities>,
     #[cfg(test)]
     before_check: Option<CheckHook<'a>>,
+    #[cfg(test)]
+    consent: Option<ConsentHook<'a>>,
     #[cfg(test)]
     receiver_proven: bool,
     #[cfg(test)]
@@ -118,6 +124,8 @@ impl<'a> LiveWorld<'a> {
             caps,
             #[cfg(test)]
             before_check: None,
+            #[cfg(test)]
+            consent: None,
             #[cfg(test)]
             receiver_proven: false,
             #[cfg(test)]
@@ -144,9 +152,25 @@ impl<'a> LiveWorld<'a> {
         self.before_check = Some((hook, std::cell::Cell::new(0)));
         self
     }
+
+    /// A world whose consent answer is the caller's, for a test that flips it
+    /// between the preflight and a pressing batch.
+    #[cfg(test)]
+    pub(crate) fn consent_verdict(mut self, hook: ConsentHook<'a>) -> Self {
+        self.consent = Some(hook);
+        self
+    }
 }
 
 impl LiveWorld<'_> {
+    pub(crate) fn bus(&self) -> &SharedBus {
+        self.bus
+    }
+
+    pub(crate) fn caps(&self) -> &Arc<SessionCapabilities> {
+        &self.caps
+    }
+
     pub(crate) fn route(&self, intent: Intent, deadline: Deadline) -> Result<Route, AdapterError> {
         input_route(&self.caps, intent, deadline)
     }
@@ -240,6 +264,10 @@ impl LiveWorld<'_> {
         &self,
         deadline: Deadline,
     ) -> Result<(), AdapterError> {
+        #[cfg(test)]
+        if let Some(hook) = self.consent {
+            return hook();
+        }
         crate::system::process::consent_surface::refuse_focused_consent_surface(
             &self.caps, deadline,
         )

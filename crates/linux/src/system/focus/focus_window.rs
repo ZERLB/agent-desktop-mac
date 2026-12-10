@@ -9,6 +9,7 @@ use crate::system::window::window_op::window_op_verdict::POLL;
 use crate::system::x11::control::activate::ACTIVATION_GRACE;
 use crate::system::{SharedBus, bus::window_id, shell};
 
+use super::active_proof;
 use super::focus_cause::{Cause, lift_refusal, modal_refusal, refusal, wayland_refusal};
 use super::focus_plan::{
     Poll, Wait, active_of, authorize, failed_wait, first_client, frame_reports_active, gate_of,
@@ -19,7 +20,7 @@ use super::focus_txn::FocusTxn;
 use super::key_dispatch;
 use super::restore_minimized::Lifted;
 use crate::system::display::session_capabilities::DesktopTransport;
-use crate::system::window::wayland_toplevels::hint_for;
+use crate::system::window::wayland_toplevels::{activated_for, hint_for};
 use crate::system::x11::X11Read;
 
 const FIRST_LOOK: Duration = Duration::from_millis(100);
@@ -140,7 +141,7 @@ pub(in crate::system) fn run(
         return Err(AdapterError::app_unresponsive(&win.app));
     }
     if matches!(txn.caps().desktop(), DesktopTransport::Wayland(_)) {
-        return Err(wayland_refusal(hint_for(txn.caps(), win, deadline)));
+        return keep_active(txn, win, deadline);
     }
     gate_of(txn.caps().desktop())?;
     let frame = txn.frame()?;
@@ -206,6 +207,28 @@ pub(in crate::system) fn run(
         }
     })();
     outcome.map_err(|error| stamped(error, prior_delivery))
+}
+
+/// A Wayland session activates nothing, and AT-SPI state alone cannot prove
+/// that the target owns compositor focus, so a targeted press keeps the
+/// refusal unless the shared proof shows the compositor agrees.
+fn keep_active(
+    txn: &FocusTxn,
+    win: &WindowInfo,
+    deadline: Deadline,
+) -> Result<Activation, AdapterError> {
+    let frame = txn
+        .frame()
+        .map_err(|_| wayland_refusal(hint_for(txn.caps(), win, deadline)))?;
+    active_proof::verdict(
+        frame.active,
+        txn.own_frame(),
+        txn.active_frames().as_deref(),
+        || activated_for(txn.caps(), &win.title, deadline),
+    )
+    .refusal()
+    .map_err(|_| wayland_refusal(hint_for(txn.caps(), win, deadline)))?;
+    Ok(Activation::Quiet)
 }
 
 fn view_of_txn(
