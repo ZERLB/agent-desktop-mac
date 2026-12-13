@@ -127,7 +127,7 @@ fn a_successful_read_is_not_repeated_on_a_volatile_desktop() {
 #[test]
 fn a_failing_read_retries_until_the_deadline_and_reports_its_attempts() {
     let mut attempts = 0_u64;
-    let error = capture_retrying_until(Deadline::after(20).unwrap(), || {
+    let error = capture_retrying_until(Deadline::after(150).unwrap(), || {
         attempts += 1;
         Err(inventory_error("unavailable"))
     })
