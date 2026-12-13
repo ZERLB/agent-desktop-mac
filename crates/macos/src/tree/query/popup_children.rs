@@ -10,9 +10,15 @@
 //! the same options twice. And a collapsed control keeps whatever its children
 //! say, because a closed popup's container is not on screen and every toolbar
 //! pop-up button would otherwise carry a menu into each snapshot.
+//!
+//! A link that could not be read is not a link that is absent. An absent
+//! attribute leaves the children as complete as they already were; a failed
+//! read makes them incomplete, because the popup it would have carried is
+//! unaccounted for and saying otherwise presents a partial list as a whole one.
 
 use super::child_read::{ChildRead, read_attribute_children};
 use super::child_read_budget::ChildReadBudget;
+use super::child_read_status::ChildReadStatus;
 use super::child_source::ChildIndices;
 use super::child_source_availability::ChildSourceAvailability;
 use crate::tree::AXElement;
@@ -46,34 +52,54 @@ pub(crate) fn should_attach(
         && !base_has_container
 }
 
+/// What one `AXLinkedUIElements` read says: the containers it held, and how
+/// whole that read was.
+struct LinkedRead {
+    containers: Vec<AXElement>,
+    complete: bool,
+    prefix_certain: bool,
+    status: ChildReadStatus,
+}
+
+fn linked_containers(
+    linked: ChildRead,
+    mut role_of: impl FnMut(&AXElement) -> Option<String>,
+) -> LinkedRead {
+    let complete = linked.complete && !linked.truncated();
+    let prefix_certain = linked.prefix_certain;
+    let ChildRead {
+        elements, status, ..
+    } = linked;
+    LinkedRead {
+        containers: elements
+            .into_iter()
+            .filter(|element| is_popup_container(role_of(element).as_deref()))
+            .collect(),
+        complete,
+        prefix_certain,
+        status,
+    }
+}
+
+fn with_containers(mut base: ChildRead, linked: LinkedRead) -> ChildRead {
+    base.total_count += linked.containers.len();
+    base.elements.extend(linked.containers);
+    base.complete &= linked.complete;
+    base.prefix_certain &= linked.prefix_certain;
+    base.status.merge(linked.status);
+    base
+}
+
 /// The control's children followed by every container it links to, in link
 /// order. A ref resolves through `linked_child_at`, so both read the same
 /// sequence.
 pub(crate) fn append_containers(
     base: ChildRead,
     linked: ChildRead,
-    mut role_of: impl FnMut(&AXElement) -> Option<String>,
+    role_of: impl FnMut(&AXElement) -> Option<String>,
 ) -> ChildRead {
-    let linked_complete = linked.complete && !linked.truncated();
-    let linked_prefix = linked.prefix_certain;
-    let ChildRead {
-        elements, status, ..
-    } = linked;
-    let containers: Vec<AXElement> = elements
-        .into_iter()
-        .filter(|element| is_popup_container(role_of(element).as_deref()))
-        .collect();
-    if containers.is_empty() {
-        return base;
-    }
-    let added = containers.len();
-    let mut read = base;
-    read.elements.extend(containers);
-    read.total_count += added;
-    read.complete &= linked_complete;
-    read.prefix_certain &= linked_prefix;
-    read.status.merge(status);
-    read
+    let linked = linked_containers(linked, role_of);
+    with_containers(base, linked)
 }
 
 /// The control's children with the containers it links to appended, read for
@@ -100,6 +126,31 @@ pub(crate) fn attach(
     append_containers(base, linked, |child| role_of(child, deadline))
 }
 
+fn resolve_containers(base: ChildRead, linked: LinkedRead, index: usize) -> ChildRead {
+    let total = base.total_count + linked.containers.len();
+    let offset = index.saturating_sub(base.total_count);
+    match linked.containers.into_iter().nth(offset) {
+        Some(picked) => ChildRead {
+            elements: vec![picked],
+            total_count: total,
+            complete: linked.complete,
+            source_indices: ChildIndices::Contiguous(0),
+            source_availability: ChildSourceAvailability::Available,
+            prefix_certain: linked.complete,
+            status: linked.status,
+        },
+        None => with_containers(
+            base,
+            LinkedRead {
+                containers: Vec::new(),
+                complete: linked.complete,
+                prefix_certain: linked.prefix_certain,
+                status: linked.status,
+            },
+        ),
+    }
+}
+
 /// The child a ref points at when its index lies past the control's own
 /// children, which is where `attach` put the linked containers.
 pub(crate) fn linked_child_at(
@@ -121,28 +172,11 @@ pub(crate) fn linked_child_at(
     }
     let budget = agent_desktop_core::ObservationBudget::default().max_children_per_node;
     let linked = read_attribute_children(element, LINK_ATTRIBUTE, budget, deadline);
-    let linked_complete = linked.complete && !linked.truncated();
-    let ChildRead {
-        elements, status, ..
-    } = linked;
-    let containers: Vec<AXElement> = elements
-        .into_iter()
-        .filter(|child| is_popup_container(role_of(child, deadline).as_deref()))
-        .collect();
-    let total = base.total_count + containers.len();
-    let offset = index - base.total_count;
-    let Some(picked) = containers.into_iter().nth(offset) else {
-        return base;
-    };
-    ChildRead {
-        elements: vec![picked],
-        total_count: total,
-        complete: linked_complete,
-        source_indices: ChildIndices::Contiguous(0),
-        source_availability: ChildSourceAvailability::Available,
-        prefix_certain: linked_complete,
-        status,
-    }
+    resolve_containers(
+        base,
+        linked_containers(linked, |child| role_of(child, deadline)),
+        index,
+    )
 }
 
 fn expanded_state(element: &AXElement, deadline: Deadline) -> Option<bool> {
