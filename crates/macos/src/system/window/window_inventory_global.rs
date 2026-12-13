@@ -162,9 +162,8 @@ pub(in crate::system) fn assemble_global_windows<S: OwnerSnapshotView>(
 
 /// Drops a window that is neither on screen, minimized, nor listed by its
 /// owner's accessibility windows: a pseudo-window no one can act on. A window
-/// the owner lists stays, so a minimized or other-Space window is kept. A
-/// window with no area that is not minimized has nothing to see or act on,
-/// even when its owner lists it.
+/// the owner lists stays, so a minimized or other-Space window is kept, and a
+/// window with no area that is not minimized has nothing to act on.
 pub(in crate::system) fn narrow_to_real_global_windows(windows: &mut Vec<WindowInfo>) {
     windows.retain(is_real_global_window);
 }
@@ -191,21 +190,21 @@ pub(in crate::system) fn validate_snapshot_pair<S: OwnerSnapshotView>(
     validate_record_generations(records, after)
 }
 
-pub(in crate::system) fn validate_scoped_snapshot_pair<S: OwnerSnapshotView>(
-    before: &S,
-    after: &S,
-    before_pids: &FxHashSet<i32>,
-    after_pids: &FxHashSet<i32>,
-    records: &[WindowRecord],
-) -> Result<(), AdapterError> {
-    if before_pids != after_pids
-        || before_pids
-            .iter()
-            .any(|pid| before.generation(*pid) != after.generation(*pid))
-    {
-        return Err(owner_churn_error(None, "selected_appkit_snapshot_changed"));
-    }
-    validate_record_generations(records, after)
+/// One owner snapshot, the window read it selects, and the caller's own check
+/// of that read, for a scope whose owners libproc verifies after the reads.
+pub(in crate::system) fn capture_scoped_with<S: OwnerSnapshotView>(
+    mut capture_owners: impl FnMut() -> Result<S, AdapterError>,
+    mut select_pids: impl FnMut(&S) -> FxHashSet<i32>,
+    mut capture_records: impl FnMut(&FxHashSet<i32>) -> Result<Vec<WindowRecord>, AdapterError>,
+    mut assemble: impl FnMut(Vec<WindowRecord>, &S) -> Result<Vec<WindowInfo>, AdapterError>,
+    mut validate: impl FnMut(&S, &FxHashSet<i32>, &[WindowRecord]) -> Result<(), AdapterError>,
+) -> Result<Vec<WindowInfo>, AdapterError> {
+    let owners = capture_owners()?;
+    let selected_pids = select_pids(&owners);
+    let records = capture_records(&selected_pids)?;
+    let assembled = assemble(records.clone(), &owners);
+    validate(&owners, &selected_pids, &records)?;
+    assembled
 }
 
 pub(in crate::system) fn stabilize_global_with(
@@ -236,7 +235,7 @@ pub(in crate::system) fn stabilize_global_with(
     }
 }
 
-fn validate_record_generations<S: OwnerSnapshotView>(
+pub(in crate::system) fn validate_record_generations<S: OwnerSnapshotView>(
     records: &[WindowRecord],
     owners: &S,
 ) -> Result<(), AdapterError> {
@@ -263,7 +262,9 @@ fn validate_record_generations<S: OwnerSnapshotView>(
     Ok(())
 }
 
-fn unique_process_instances(records: &[WindowRecord]) -> Result<Vec<(i32, &str)>, AdapterError> {
+pub(in crate::system) fn unique_process_instances(
+    records: &[WindowRecord],
+) -> Result<Vec<(i32, &str)>, AdapterError> {
     let mut instances = FxHashMap::default();
     for record in records {
         let instance = record
@@ -368,7 +369,7 @@ fn focus_join_error(pid: Option<i32>, match_count: usize) -> AdapterError {
     }))
 }
 
-fn owner_churn_error(pid: Option<i32>, phase: &str) -> AdapterError {
+pub(in crate::system) fn owner_churn_error(pid: Option<i32>, phase: &str) -> AdapterError {
     AdapterError::new(
         ErrorCode::AppUnresponsive,
         "Window owner identity changed during global inventory",

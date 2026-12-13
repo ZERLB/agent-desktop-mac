@@ -38,7 +38,7 @@ pub(crate) fn list_windows_until(
         );
     };
     crate::system::window::window_inventory_global::stabilize_global_with(deadline, || {
-        crate::system::window::window_inventory_global::capture_validated_with(
+        crate::system::window::window_inventory_global::capture_scoped_with(
             || {
                 let owners =
                     crate::system::app::workspace_apps::window_owner_snapshot_until(deadline)?;
@@ -48,7 +48,9 @@ pub(crate) fn list_windows_until(
             |owners| owners.matching_pids(app_filter),
             |pids| {
                 require_running_app(pids, app_filter)?;
-                crate::system::window::cg_window_owner::app_records_until(deadline, pids)
+                crate::system::window::cg_window_owner::app_records_until(
+                    deadline, pids, app_filter,
+                )
             },
             |records, _| {
                 let mut windows = windows_from_records_with_focus(
@@ -62,14 +64,9 @@ pub(crate) fn list_windows_until(
                 narrow_to_real_windows(&mut windows);
                 Ok(windows)
             },
-            |before, after, before_pids, records| {
-                let after_pids = after.matching_pids(app_filter);
-                crate::system::window::window_inventory_global::validate_scoped_snapshot_pair(
-                    before,
-                    after,
-                    before_pids,
-                    &after_pids,
-                    records,
+            |owners, pids, records| {
+                crate::system::window::cg_window_owner::validate_scoped_capture(
+                    owners, pids, records,
                 )
             },
         )

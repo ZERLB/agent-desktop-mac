@@ -57,6 +57,16 @@ impl WindowRecordScope<'_> {
         !matches!(self, Self::Pids(_))
     }
 
+    /// Whether a window this pid owns can be in scope, decided before the
+    /// window's number, owner name, layer and bounds are read at all.
+    fn admits_owner(self, pid: i32) -> bool {
+        match self {
+            Self::Pid(expected) => pid == expected,
+            Self::Pids(expected) => expected.contains(&pid),
+            Self::Window(_) => true,
+        }
+    }
+
     fn matches(self, pid: i32, window_number: i64) -> bool {
         match self {
             Self::Pid(expected) => pid == expected,
@@ -66,11 +76,26 @@ impl WindowRecordScope<'_> {
     }
 }
 
+/// The records one read admits, plus the owner of the first window the read
+/// left out when the caller asked to be told about such owners.
+#[derive(Default)]
+pub(crate) struct ScopedCapture {
+    pub(crate) records: Vec<WindowRecord>,
+    pub(crate) foreign_owner: Option<String>,
+}
+
+/// Which owners of windows outside the scope are worth naming to the caller.
+#[derive(Clone, Copy)]
+pub(crate) enum ForeignOwnerWatch<'a> {
+    Ignored,
+    Named(&'a dyn Fn(&str) -> bool),
+}
+
 pub(crate) fn window_records_until(
     deadline: Deadline,
     scope: WindowRecordScope<'_>,
 ) -> Result<Vec<WindowRecord>, AdapterError> {
-    stabilize_records_until(deadline, || capture_once(deadline, scope))
+    capture_retrying_until(deadline, || capture_once(deadline, scope))
 }
 
 /// One read of the window list with no wait for two equal captures, for a
@@ -79,45 +104,45 @@ pub(crate) fn capture_once(
     deadline: Deadline,
     scope: WindowRecordScope<'_>,
 ) -> Result<Vec<WindowRecord>, AdapterError> {
-    ensure_before_deadline(deadline)?;
-    let mut records = records_from_dictionaries(window_dictionaries()?, scope)?;
-    super::cg_window_owner::capture_process_instances(&mut records, deadline, scope)?;
-    ensure_before_deadline(deadline)?;
-    Ok(records)
+    let capture = capture_scoped_until(deadline, scope, ForeignOwnerWatch::Ignored)?;
+    Ok(capture.records)
 }
 
-fn stabilize_records_until(
+/// One read that also names the owner of a window the scope leaves out when it
+/// accepts that name, so a caller that asked for one application learns that a
+/// second process of the same application owns a window.
+pub(crate) fn capture_scoped_until(
+    deadline: Deadline,
+    scope: WindowRecordScope<'_>,
+    watch: ForeignOwnerWatch<'_>,
+) -> Result<ScopedCapture, AdapterError> {
+    ensure_before_deadline(deadline)?;
+    let mut capture = records_from_dictionaries_watching(window_dictionaries()?, scope, watch)?;
+    super::cg_window_owner::capture_process_instances(&mut capture.records, deadline, scope)?;
+    ensure_before_deadline(deadline)?;
+    Ok(capture)
+}
+
+/// Repeats a read only while the inventory itself fails. A successful read is
+/// returned at once: CoreGraphics answers with one atomic inventory of the
+/// window server's state, and every caller pairs the read with an owner check
+/// of its own, so a second full read to compare against costs a window-server
+/// round trip and a wait on every call while proving nothing about the
+/// accessibility reads that follow it.
+fn capture_retrying_until(
     deadline: Deadline,
     mut capture: impl FnMut() -> Result<Vec<WindowRecord>, AdapterError>,
 ) -> Result<Vec<WindowRecord>, AdapterError> {
-    let mut previous: Option<Vec<WindowRecord>> = None;
     let mut attempts = 0_u64;
-    let mut churn_events = 0_u64;
     let mut last_failure: Option<AdapterError> = None;
     loop {
         if deadline.is_expired() {
-            return Err(expired_deadline_error(
-                attempts,
-                churn_events,
-                last_failure.as_ref(),
-            ));
+            return Err(expired_deadline_error(attempts, last_failure.as_ref()));
         }
         attempts += 1;
         match capture() {
-            Ok(current) => {
-                if previous.as_ref().is_some_and(|prior| {
-                    inventory_signature(prior) == inventory_signature(&current)
-                }) {
-                    return Ok(current);
-                }
-                churn_events += u64::from(previous.is_some());
-                previous = Some(current);
-                last_failure = None;
-            }
-            Err(error) if retryable_inventory_error(&error) => {
-                previous = None;
-                last_failure = Some(error);
-            }
+            Ok(records) => return Ok(records),
+            Err(error) if retryable_inventory_error(&error) => last_failure = Some(error),
             Err(error) => return Err(error),
         }
         let remaining = deadline.remaining();
@@ -131,17 +156,42 @@ pub(crate) fn records_from_dictionaries(
     dictionaries: Vec<WindowDictionary>,
     scope: WindowRecordScope<'_>,
 ) -> Result<Vec<WindowRecord>, AdapterError> {
-    let mut records = Vec::new();
+    let capture =
+        records_from_dictionaries_watching(dictionaries, scope, ForeignOwnerWatch::Ignored)?;
+    Ok(capture.records)
+}
+
+fn records_from_dictionaries_watching(
+    dictionaries: Vec<WindowDictionary>,
+    scope: WindowRecordScope<'_>,
+    watch: ForeignOwnerWatch<'_>,
+) -> Result<ScopedCapture, AdapterError> {
+    let mut capture = ScopedCapture::default();
     for dictionary in dictionaries {
+        let pid = i32::try_from(required_int_field(&dictionary, "kCGWindowOwnerPID")?)
+            .map_err(|_| invalid_field_error("kCGWindowOwnerPID"))?;
+        if pid <= 0 {
+            continue;
+        }
+        if !scope.admits_owner(pid) {
+            if let ForeignOwnerWatch::Named(admits) = watch
+                && capture.foreign_owner.is_none()
+                && let Some(owner) = string_field(&dictionary, "kCGWindowOwnerName")
+                && admits(&owner)
+            {
+                capture.foreign_owner = Some(owner);
+            }
+            continue;
+        }
         let (listed, visible) = dictionary_listing(&dictionary)?;
         if !listed {
             continue;
         }
         if let Some(record) = record_from_dictionary(&dictionary, scope, visible)? {
-            records.push(record);
+            capture.records.push(record);
         }
     }
-    Ok(records)
+    Ok(capture)
 }
 
 /// One window record from a CoreGraphics dictionary, or `None` when the scope skips it.
@@ -205,32 +255,6 @@ fn window_list_options() -> core_graphics::window::CGWindowListOption {
         | core_graphics::window::kCGWindowListExcludeDesktopElements
 }
 
-type InventorySignatureEntry<'a> = (i32, i64, &'a str, Option<&'a str>, [u64; 4], bool, &'a str);
-
-fn inventory_signature(records: &[WindowRecord]) -> Vec<InventorySignatureEntry<'_>> {
-    let mut signature = records
-        .iter()
-        .map(|record| {
-            (
-                record.pid,
-                record.window_number,
-                record.app_name.as_str(),
-                record.title.as_deref(),
-                [
-                    record.bounds.x.to_bits(),
-                    record.bounds.y.to_bits(),
-                    record.bounds.width.to_bits(),
-                    record.bounds.height.to_bits(),
-                ],
-                record.visible,
-                record.process_instance.as_deref().unwrap_or(""),
-            )
-        })
-        .collect::<Vec<_>>();
-    signature.sort_unstable();
-    signature
-}
-
 pub(crate) fn ensure_before_deadline(deadline: Deadline) -> Result<(), AdapterError> {
     if deadline.is_expired() {
         return Err(AdapterError::timeout(
@@ -254,28 +278,19 @@ fn retryable_inventory_error(error: &AdapterError) -> bool {
     error.code == ErrorCode::AppUnresponsive && error.is_explicitly_retryable()
 }
 
-fn expired_deadline_error(
-    attempts: u64,
-    churn_events: u64,
-    last_failure: Option<&AdapterError>,
-) -> AdapterError {
+fn expired_deadline_error(attempts: u64, last_failure: Option<&AdapterError>) -> AdapterError {
     if attempts == 0 {
         return AdapterError::timeout(
             "CoreGraphics window inventory deadline elapsed before any capture attempt",
         );
     }
-    unstable_inventory_error(attempts, churn_events, last_failure)
+    unstable_inventory_error(attempts, last_failure)
 }
 
-fn unstable_inventory_error(
-    attempts: u64,
-    churn_events: u64,
-    last_failure: Option<&AdapterError>,
-) -> AdapterError {
+fn unstable_inventory_error(attempts: u64, last_failure: Option<&AdapterError>) -> AdapterError {
     let mut details = serde_json::json!({
         "kind": "core_graphics_window_inventory_unstable",
         "attempts": attempts,
-        "churn_events": churn_events,
         "retryable": true,
     });
     if let Some(error) = last_failure {
@@ -284,8 +299,8 @@ fn unstable_inventory_error(
             details["last_failure_details"] = failure_details.clone();
         }
     }
-    AdapterError::timeout("CoreGraphics window inventory did not stabilize before the deadline")
-        .with_suggestion("Retry after active window animations and application launches settle")
+    AdapterError::timeout("CoreGraphics window inventory did not answer before the deadline")
+        .with_suggestion("Retry after WindowServer answers the window inventory again")
         .with_details(details)
 }
 

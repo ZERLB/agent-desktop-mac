@@ -42,3 +42,42 @@ fn global_list_keeps_readable_windows_beside_a_foreign_owner() {
     assert_eq!(windows.len(), 1);
     assert_eq!(windows[0].id, "w-1");
 }
+
+#[test]
+fn a_scoped_capture_reads_one_appkit_snapshot_around_the_window_read() {
+    let owners = owners(&[(10, 100.0)], Some(10));
+    let events = std::cell::RefCell::new(Vec::new());
+    let snapshots = std::cell::Cell::new(0);
+
+    let windows = capture_scoped_with(
+        || {
+            events.borrow_mut().push("appkit");
+            snapshots.set(snapshots.get() + 1);
+            Ok(owners.clone())
+        },
+        |_| FxHashSet::from_iter([10]),
+        |selected| {
+            events.borrow_mut().push("core_graphics");
+            assert_eq!(selected, &FxHashSet::from_iter([10]));
+            Ok(vec![record(10, 1, "Front")])
+        },
+        |_, _| {
+            events.borrow_mut().push("accessibility");
+            Ok(Vec::new())
+        },
+        |_, selected, records| {
+            events.borrow_mut().push("libproc");
+            assert_eq!(selected, &FxHashSet::from_iter([10]));
+            assert_eq!(records.len(), 1);
+            Ok(())
+        },
+    )
+    .unwrap();
+
+    assert_eq!(
+        &*events.borrow(),
+        &["appkit", "core_graphics", "accessibility", "libproc"]
+    );
+    assert_eq!(snapshots.get(), 1);
+    assert!(windows.is_empty());
+}

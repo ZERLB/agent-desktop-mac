@@ -1,7 +1,8 @@
 use super::*;
 use crate::system::window::cg_window::WindowRecord;
+use crate::system::window::cg_window_owner::validate_scoped_capture;
 use agent_desktop_core::{Deadline, Rect};
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 #[derive(Clone)]
 struct ScopedOwners(FxHashMap<i32, f64>);
@@ -252,63 +253,61 @@ fn explicit_app_filter_distinguishes_not_running_from_no_windows() {
     assert!(require_running_app(&running, "WhatsApp").is_ok());
 }
 
-#[test]
-fn scoped_validation_ignores_unrelated_owner_churn() {
-    let before = ScopedOwners(FxHashMap::from_iter([(10, 100.0), (20, 200.0)]));
-    let after = ScopedOwners(FxHashMap::from_iter([(10, 100.0), (30, 300.0)]));
-    let selected = rustc_hash::FxHashSet::from_iter([10]);
-
-    crate::system::window::window_inventory_global::validate_scoped_snapshot_pair(
-        &before,
-        &after,
-        &selected,
-        &selected,
-        &[],
-    )
-    .unwrap();
+fn live_owner() -> (i32, String, f64) {
+    let pid = i32::try_from(std::process::id()).expect("test pid fits macOS pid_t");
+    let token = crate::system::process::process_identity::token_for_pid(pid)
+        .unwrap()
+        .expect("current process token");
+    let launch = token
+        .split(':')
+        .nth(1)
+        .and_then(|seconds| seconds.parse::<u64>().ok())
+        .expect("token names its start second");
+    (pid, token, launch as f64)
 }
 
 #[test]
-fn scoped_validation_rejects_selected_owner_replacement() {
-    let before = ScopedOwners(FxHashMap::from_iter([(10, 100.0)]));
-    let after = ScopedOwners(FxHashMap::from_iter([(10, 101.0)]));
-    let selected = rustc_hash::FxHashSet::from_iter([10]);
+fn scoped_validation_binds_every_record_to_the_live_instance() {
+    let (pid, token, launch) = live_owner();
+    let owners = ScopedOwners(FxHashMap::from_iter([(pid, launch), (pid + 1, 1.0)]));
+    let selected = FxHashSet::from_iter([pid]);
+    let mut source = record("App", pid, "Window", 7);
+    source.process_instance = Some(token.clone());
 
-    let error = crate::system::window::window_inventory_global::validate_scoped_snapshot_pair(
-        &before,
-        &after,
-        &selected,
-        &selected,
-        &[],
-    )
-    .unwrap_err();
+    validate_scoped_capture(&owners, &selected, std::slice::from_ref(&source)).unwrap();
+
+    let mut parts = token.split(':');
+    let stale = format!(
+        "{}:{}:{}",
+        parts.next().unwrap(),
+        parts.next().and_then(|s| s.parse::<u64>().ok()).unwrap() + 1,
+        parts.next().unwrap()
+    );
+    let mut stale_record = source;
+    stale_record.process_instance = Some(stale);
+
+    let error = validate_scoped_capture(&owners, &selected, &[stale_record]).unwrap_err();
 
     assert_eq!(
         error.details.unwrap()["phase"],
-        "selected_appkit_snapshot_changed"
+        "process_generation_changed"
     );
 }
 
 #[test]
-fn scoped_validation_rejects_selected_pid_membership_change() {
-    let before = ScopedOwners(FxHashMap::from_iter([(10, 100.0)]));
-    let after = ScopedOwners(FxHashMap::from_iter([(11, 101.0)]));
-    let before_pids = rustc_hash::FxHashSet::from_iter([10]);
-    let after_pids = rustc_hash::FxHashSet::from_iter([11]);
+fn scoped_validation_rejects_a_selected_owner_that_is_replaced_or_gone() {
+    let (pid, _, launch) = live_owner();
+    for (owner_pid, launch_time, phase) in [
+        (pid, launch + 60.0, "selected_owner_replaced"),
+        (i32::MAX, 1.0, "selected_owner_exited"),
+    ] {
+        let owners = ScopedOwners(FxHashMap::from_iter([(owner_pid, launch_time)]));
+        let selected = FxHashSet::from_iter([owner_pid]);
 
-    let error = crate::system::window::window_inventory_global::validate_scoped_snapshot_pair(
-        &before,
-        &after,
-        &before_pids,
-        &after_pids,
-        &[],
-    )
-    .unwrap_err();
+        let error = validate_scoped_capture(&owners, &selected, &[]).unwrap_err();
 
-    assert_eq!(
-        error.details.unwrap()["phase"],
-        "selected_appkit_snapshot_changed"
-    );
+        assert_eq!(error.details.unwrap()["phase"], phase);
+    }
 }
 
 fn record(app_name: &str, pid: i32, title: &str, window_number: i64) -> WindowRecord {
