@@ -134,3 +134,12 @@ fn an_app_whose_every_pid_is_denied_fails_and_any_readable_pid_passes() {
     assert!(check(&[(1, Gone)]).is_ok());
     assert!(check(&[]).is_ok());
 }
+
+#[test]
+fn bundle_id_filter_watches_the_matched_owners_display_and_executable_names() {
+    let watched = watched_owner_names_for([("Editor", Some("EditorBinary"))], "com.example.Editor");
+
+    assert!(matches_watched_owner("Editor", &watched));
+    assert!(matches_watched_owner("EditorBinary", &watched));
+    assert!(!matches_watched_owner("OtherApp", &watched));
+}

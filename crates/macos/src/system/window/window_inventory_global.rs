@@ -195,13 +195,13 @@ pub(in crate::system) fn validate_snapshot_pair<S: OwnerSnapshotView>(
 pub(in crate::system) fn capture_scoped_with<S: OwnerSnapshotView>(
     mut capture_owners: impl FnMut() -> Result<S, AdapterError>,
     mut select_pids: impl FnMut(&S) -> FxHashSet<i32>,
-    mut capture_records: impl FnMut(&FxHashSet<i32>) -> Result<Vec<WindowRecord>, AdapterError>,
+    mut capture_records: impl FnMut(&S, &FxHashSet<i32>) -> Result<Vec<WindowRecord>, AdapterError>,
     mut assemble: impl FnMut(Vec<WindowRecord>, &S) -> Result<Vec<WindowInfo>, AdapterError>,
     mut validate: impl FnMut(&S, &FxHashSet<i32>, &[WindowRecord]) -> Result<(), AdapterError>,
 ) -> Result<Vec<WindowInfo>, AdapterError> {
     let owners = capture_owners()?;
     let selected_pids = select_pids(&owners);
-    let records = capture_records(&selected_pids)?;
+    let records = capture_records(&owners, &selected_pids)?;
     let assembled = assemble(records.clone(), &owners);
     validate(&owners, &selected_pids, &records)?;
     assembled

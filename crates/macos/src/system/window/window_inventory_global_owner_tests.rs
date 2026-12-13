@@ -56,7 +56,7 @@ fn a_scoped_capture_reads_one_appkit_snapshot_around_the_window_read() {
             Ok(owners.clone())
         },
         |_| FxHashSet::from_iter([10]),
-        |selected| {
+        |_, selected| {
             events.borrow_mut().push("core_graphics");
             assert_eq!(selected, &FxHashSet::from_iter([10]));
             Ok(vec![record(10, 1, "Front")])

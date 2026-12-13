@@ -48,10 +48,12 @@ fn admit_owner(
 /// none. Owners are read again only for an empty result, never on the hot path.
 pub(super) fn app_records_until(
     deadline: Deadline,
+    owners: &crate::system::app::workspace_apps::WindowOwnerSnapshot,
     pids: &rustc_hash::FxHashSet<i32>,
     app_filter: &str,
 ) -> Result<Vec<WindowRecord>, AdapterError> {
-    let watch = |owner: &str| agent_desktop_core::app_name_matches(owner, app_filter);
+    let watched = watched_owner_names(owners, pids, app_filter);
+    let watch = |owner: &str| matches_watched_owner(owner, &watched);
     let capture = capture_scoped_until(
         deadline,
         WindowRecordScope::Pids(pids),
@@ -67,6 +69,46 @@ pub(super) fn app_records_until(
         )?;
     }
     Ok(capture.records)
+}
+
+/// Names CoreGraphics may report for another instance of the selected app: the
+/// caller's filter plus each matched owner's display and executable names, so
+/// bundle-id or alias filters still catch a newly launched sibling instance.
+fn watched_owner_names(
+    owners: &crate::system::app::workspace_apps::WindowOwnerSnapshot,
+    pids: &rustc_hash::FxHashSet<i32>,
+    app_filter: &str,
+) -> Vec<String> {
+    let matched = pids.iter().filter_map(|pid| {
+        owners
+            .owner(*pid)
+            .map(|owner| (owner.name.as_str(), owner.executable.as_deref()))
+    });
+    watched_owner_names_for(matched, app_filter)
+}
+
+fn watched_owner_names_for<'a>(
+    matched: impl IntoIterator<Item = (&'a str, Option<&'a str>)>,
+    app_filter: &str,
+) -> Vec<String> {
+    let mut names = vec![app_filter.to_string()];
+    for (display_name, executable) in matched {
+        if !display_name.is_empty() && !names.iter().any(|existing| existing == display_name) {
+            names.push(display_name.to_string());
+        }
+        if let Some(executable) = executable.filter(|name| !name.is_empty())
+            && !names.iter().any(|existing| existing == executable)
+        {
+            names.push(executable.to_string());
+        }
+    }
+    names
+}
+
+fn matches_watched_owner(owner: &str, watched: &[String]) -> bool {
+    watched
+        .iter()
+        .any(|candidate| agent_desktop_core::app_name_matches(owner, candidate))
 }
 
 /// Confirms the application the caller named is still the same processes after

@@ -46,10 +46,10 @@ pub(crate) fn list_windows_until(
                 Ok(owners)
             },
             |owners| owners.matching_pids(app_filter),
-            |pids| {
+            |owners, pids| {
                 require_running_app(pids, app_filter)?;
                 crate::system::window::cg_window_owner::app_records_until(
-                    deadline, pids, app_filter,
+                    deadline, owners, pids, app_filter,
                 )
             },
             |records, _| {
