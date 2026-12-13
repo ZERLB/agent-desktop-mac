@@ -2008,11 +2008,14 @@ AdResult ad_screenshot_window_exact(const struct AdAdapter *adapter,
                                     struct AdImageBuffer **out);
 
 /**
- * Frees the image buffer allocated by `ad_screenshot`.
+ * Frees an image buffer returned by `ad_screenshot` or
+ * `ad_screenshot_window_exact`. Null, foreign, and already-freed pointers are
+ * ignored, so freeing the same handle twice is a no-op instead of a second
+ * `Box::from_raw` on a released allocation.
  *
  * # Safety
- * `buf` must be null or a pointer previously returned by `ad_screenshot`.
- * Double-free is undefined behavior.
+ * `buf` must be null or a pointer previously returned by a screenshot
+ * entrypoint that has not been freed yet.
  */
 void ad_image_buffer_free(struct AdImageBuffer *buf);
 
