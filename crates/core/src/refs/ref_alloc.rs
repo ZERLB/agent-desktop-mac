@@ -2,6 +2,7 @@ use crate::AccessibilityNode;
 use crate::refs::ref_capture_proof::CaptureProof;
 use crate::refs::ref_identity::has_meaningful_identity;
 use crate::refs::ref_skeleton_anchors::{carries_element_token, plan_skeleton_anchors};
+use crate::refs::refs_validate::MAX_PATH_DEPTH;
 use crate::refs::{RefEntry, RefMap};
 use std::collections::HashSet;
 
@@ -333,6 +334,7 @@ fn allocate_refs_at_path(
 
     if is_skeleton_anchor {
         let mut entry = skeleton_anchor_entry(&node, &config.source, path);
+        forget_name_of_unread_value(&mut entry, plan, path);
         plan.prove(&mut entry, path);
         entry.source.renderer_accessibility_forced = config.options.force_renderer_accessibility;
         if !config.options.include_bounds && has_meaningful_identity(&entry) {
@@ -377,6 +379,9 @@ fn allocate_observed_ref(
     refmap: &mut RefMap,
     entry: RefEntry,
 ) -> Result<Option<String>, crate::AppError> {
+    if entry.scope.root_ref.is_some() && entry.scope.path.len() > MAX_PATH_DEPTH {
+        return Err(crate::AppError::invalid_input("RefEntry path is too deep"));
+    }
     match refmap.try_allocate_observed(entry)? {
         crate::refs::ref_alloc_config::RefAllocation::Allocated(ref_id) => Ok(Some(ref_id)),
         crate::refs::ref_alloc_config::RefAllocation::SkippedInvalidRole
