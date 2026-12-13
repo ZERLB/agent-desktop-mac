@@ -210,7 +210,7 @@ fn a_scoped_read_names_the_owner_of_a_window_it_left_out() {
             window_dictionary("Second", 20, 8, true),
         ],
         WindowRecordScope::Pids(&eligible),
-        ForeignOwnerWatch::Named(&|owner| owner == "Second"),
+        ForeignOwnerWatch::Named(&|_pid, owner| owner == "Second"),
     )
     .unwrap();
 

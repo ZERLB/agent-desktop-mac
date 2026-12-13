@@ -88,7 +88,7 @@ pub(crate) struct ScopedCapture {
 #[derive(Clone, Copy)]
 pub(crate) enum ForeignOwnerWatch<'a> {
     Ignored,
-    Named(&'a dyn Fn(&str) -> bool),
+    Named(&'a dyn Fn(i32, &str) -> bool),
 }
 
 pub(crate) fn window_records_until(
@@ -177,7 +177,7 @@ fn records_from_dictionaries_watching(
             if let ForeignOwnerWatch::Named(admits) = watch
                 && capture.foreign_owner.is_none()
                 && let Some(owner) = string_field(&dictionary, "kCGWindowOwnerName")
-                && admits(&owner)
+                && admits(pid, &owner)
             {
                 capture.foreign_owner = Some(owner);
             }

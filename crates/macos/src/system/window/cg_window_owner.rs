@@ -53,7 +53,9 @@ pub(super) fn app_records_until(
     app_filter: &str,
 ) -> Result<Vec<WindowRecord>, AdapterError> {
     let watched = watched_owner_names(owners, pids, app_filter);
-    let watch = |owner: &str| matches_watched_owner(owner, &watched);
+    let watch = |pid: i32, owner: &str| {
+        owners.owner(pid).is_none() && matches_watched_owner(owner, &watched)
+    };
     let capture = capture_scoped_until(
         deadline,
         WindowRecordScope::Pids(pids),
