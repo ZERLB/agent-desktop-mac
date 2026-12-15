@@ -137,7 +137,7 @@ impl ObservationOps for Stub {
         _handle: &NativeHandle,
         _deadline: Deadline,
     ) -> Result<Option<String>, AdapterError> {
-        live(&self.url, "get_element_url")
+        Ok(self.url.clone())
     }
 }
 
@@ -236,6 +236,7 @@ pub(super) fn snapshot_args() -> SnapshotArgs {
         timeout_ms: None,
         force_electron_a11y: false,
         diff_from: None,
+        since: None,
     }
 }
 

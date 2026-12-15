@@ -161,7 +161,7 @@ pub(crate) fn ensure_before_deadline(deadline: Deadline) -> Result<(), AdapterEr
     Ok(())
 }
 
-pub(crate) fn prepare(element: &super::AXElement, deadline: Deadline) -> Result<(), AdapterError> {
+pub(super) fn prepare(element: &super::AXElement, deadline: Deadline) -> Result<(), AdapterError> {
     if deadline.remaining().is_zero() {
         return Err(deadline_error());
     }
@@ -169,7 +169,7 @@ pub(crate) fn prepare(element: &super::AXElement, deadline: Deadline) -> Result<
     Ok(())
 }
 
-pub(crate) fn finish<T>(
+pub(super) fn finish<T>(
     result: Result<Option<T>, i32>,
     attribute: &str,
     deadline: Deadline,

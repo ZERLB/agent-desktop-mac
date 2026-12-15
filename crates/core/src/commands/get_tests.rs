@@ -337,38 +337,59 @@ fn url_reads_the_destination_a_link_exposes() {
     assert_eq!(result["value"], "https://example.com/help");
 }
 
-/// A link with no destination and a platform with no URL read both answer
-/// `null`. Neither is a failure, and neither is an empty string a caller
-/// could mistake for a destination it can open.
+/// A link with no destination answers `null`. It is not a failure, and not an
+/// empty string a caller could mistake for a destination.
 #[test]
-fn url_is_null_without_a_destination_or_without_a_url_read() {
+fn url_is_null_when_the_element_carries_no_destination() {
     let _guard = HomeGuard::new();
     let mut link = entry_with_bounds(None);
     link.identity.role = "link".into();
     link.identity.name = Some("Help".into());
     let snapshot_id = save_entry(link);
+    let adapter = UrlAdapter {
+        url: None,
+        supported: true,
+    };
 
-    for adapter in [
-        UrlAdapter {
-            url: None,
-            supported: true,
+    let result = execute(
+        GetArgs {
+            timeout_ms: None,
+            ref_id: format!("@{}:e1", snapshot_id),
+            property: GetProperty::Url,
         },
-        UrlAdapter {
-            url: Some("https://example.com/help".into()),
-            supported: false,
+        &adapter,
+        &CommandContext::default(),
+    )
+    .unwrap();
+
+    assert_eq!(result["property"], "url");
+    assert!(result["value"].is_null());
+}
+
+/// A platform with no URL read answers with the adapter's own error, not a
+/// `null` that looks like a link without a destination.
+#[test]
+fn url_fails_as_not_supported_when_the_platform_cannot_read_it() {
+    let _guard = HomeGuard::new();
+    let mut link = entry_with_bounds(None);
+    link.identity.role = "link".into();
+    link.identity.name = Some("Help".into());
+    let snapshot_id = save_entry(link);
+    let adapter = UrlAdapter {
+        url: Some("https://example.com/help".into()),
+        supported: false,
+    };
+
+    let error = execute(
+        GetArgs {
+            timeout_ms: None,
+            ref_id: format!("@{}:e1", snapshot_id),
+            property: GetProperty::Url,
         },
-    ] {
-        let result = execute(
-            GetArgs {
-                timeout_ms: None,
-                ref_id: format!("@{}:e1", snapshot_id),
-                property: GetProperty::Url,
-            },
-            &adapter,
-            &CommandContext::default(),
-        )
-        .unwrap();
-        assert_eq!(result["property"], "url");
-        assert!(result["value"].is_null());
-    }
+        &adapter,
+        &CommandContext::default(),
+    )
+    .unwrap_err();
+
+    assert_eq!(error.code(), "PLATFORM_NOT_SUPPORTED");
 }

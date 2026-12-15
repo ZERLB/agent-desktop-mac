@@ -42,4 +42,11 @@ pub(crate) struct SnapshotArgs {
     )]
     #[serde(default)]
     pub diff: Option<String>,
+    #[arg(
+        long,
+        value_name = "SNAPSHOT_ID",
+        conflicts_with = "diff",
+        help = "Return only what changed since this snapshot of the same target"
+    )]
+    pub since: Option<String>,
 }

@@ -32,6 +32,8 @@ pub struct SnapshotArgs {
     /// An earlier snapshot of the same window to compare against: the result then
     /// carries a `diff` block with the nodes that appeared and how many are gone.
     pub diff_from: Option<String>,
+    /// Report only what changed since this snapshot of the same target.
+    pub since: Option<String>,
 }
 
 fn tree_options(args: &SnapshotArgs) -> crate::adapter::TreeOptions {
@@ -82,6 +84,14 @@ pub fn execute(
         super::surface_scope::reject_root_with_surface("snapshot", Some(root), args.surface)?;
         validate_ref_id(root)?;
     }
+    if let Some(since) = args.since.as_deref() {
+        crate::refs::validate_snapshot_id(since)?;
+        if args.root_ref.is_some() || context.wait_selector().is_some() {
+            return Err(AppError::invalid_input(
+                "--since cannot be combined with --root, --wait-for or --wait-for-gone",
+            ));
+        }
+    }
 
     adapter.check_surface_support(args.surface)?;
 
@@ -123,6 +133,14 @@ pub fn execute(
         );
     }
 
+    let baseline = args
+        .since
+        .as_deref()
+        .map(|since| {
+            let store = crate::refs::refs_store::RefStore::for_session(context.session_id())?;
+            snapshot::since::Baseline::load(&store, since)
+        })
+        .transpose()?;
     let take = |window_id: Option<&str>| {
         snapshot::run_with_context(
             adapter,
@@ -130,6 +148,7 @@ pub fn execute(
             &snapshot::SnapshotTarget {
                 app_name: args.app.as_deref(),
                 window_id,
+                since: baseline.as_ref(),
             },
             context,
             args.timeout_ms
@@ -153,7 +172,10 @@ pub fn execute(
     let affinity_note = remember_window(&result, &args, kept.as_ref(), context);
 
     let diff = compare_with_baseline(&result, &opts, args.diff_from.as_deref(), context)?;
-    let mut body = format_result(result)?;
+    let mut body = snapshot_body(&result, None, None, baseline.is_none())?;
+    if let Some(baseline) = &baseline {
+        baseline.apply(&result, &mut body);
+    }
     if let Some(diff) = diff {
         body["diff"] = diff;
     }
@@ -244,8 +266,18 @@ pub(crate) fn format_snapshot_fields(
     elapsed_ms: Option<u128>,
     matched_selector: Option<&str>,
 ) -> Result<Value, AppError> {
+    snapshot_body(result, elapsed_ms, matched_selector, true)
+}
+
+/// The snapshot envelope; `with_tree` is false when the caller replaces the
+/// tree with a delta, so the full tree is never serialized.
+fn snapshot_body(
+    result: &snapshot::SnapshotResult,
+    elapsed_ms: Option<u128>,
+    matched_selector: Option<&str>,
+    with_tree: bool,
+) -> Result<Value, AppError> {
     let ref_count = result.refmap.len();
-    let tree = serde_json::to_value(&result.tree)?;
 
     tracing::debug!(refs = ref_count, "tree: snapshot complete");
 
@@ -254,8 +286,10 @@ pub(crate) fn format_snapshot_fields(
         "ref_count": ref_count,
         "snapshot_id": result.snapshot_id,
         "complete": result.complete && result.identity_unproven.is_none(),
-        "tree": tree
     });
+    if with_tree {
+        body["tree"] = serde_json::to_value(&result.tree)?;
+    }
     if let Some(window) = result.owner.window() {
         body["window"] = json!({ "id": window.id, "title": window.title });
     }
@@ -283,3 +317,7 @@ mod tests;
 #[cfg(test)]
 #[path = "snapshot_covered_tests.rs"]
 mod covered_tests;
+
+#[cfg(test)]
+#[path = "snapshot_since_tests.rs"]
+mod since_tests;

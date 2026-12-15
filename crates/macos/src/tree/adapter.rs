@@ -216,15 +216,7 @@ impl ObservationOps for MacOSAdapter {
     ) -> Result<Option<String>, AdapterError> {
         #[cfg(target_os = "macos")]
         {
-            let element = ax_element(handle)?;
-            crate::tree::surface_read::prepare(element, deadline)?;
-            crate::tree::surface_read::finish(
-                crate::tree::properties::attributes::copy_url_attr_result(
-                    element, "AXURL", deadline,
-                ),
-                "AXURL",
-                deadline,
-            )
+            crate::tree::surface_url::url(ax_element(handle)?, deadline)
         }
         #[cfg(not(target_os = "macos"))]
         Err(AdapterError::not_supported("get_element_url"))

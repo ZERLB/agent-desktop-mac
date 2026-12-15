@@ -33,11 +33,19 @@ pub(crate) fn click_rungs<'a>(
 ) -> Vec<ChainRung<'a>> {
     let deadline = ctx.deadline;
     if target == ClickTarget::NativeMenu {
+        let opens_menu = chain_menu_steps::target_opens_menu(element, deadline);
         return MENU_OPEN_LADDER
             .into_iter()
-            .map(|name| match name {
-                "AXOpen" => open_unless_chosen_by_container(element, deadline),
-                name => action(name, element, deadline),
+            .map(|name| {
+                let rung = match name {
+                    "AXOpen" => open_unless_chosen_by_container(element, deadline),
+                    name => action(name, element, deadline),
+                };
+                if let Some(opener) = opens_menu {
+                    chain_menu_steps::witness_menu_open(rung, element, opener, deadline)
+                } else {
+                    rung
+                }
             })
             .collect();
     }
@@ -274,11 +282,7 @@ pub(crate) fn click_may_dispatch_open(member_of_selectable_collection: bool) -> 
     !member_of_selectable_collection
 }
 
-/// The `AXOpen` rung of a click. It is skipped for a member of a selectable
-/// collection (see `click_may_dispatch_open`), and also for an element that
-/// names a `file:` URL: not even outside a collection does a click open a
-/// file-system item, so the chain selects it instead of opening the document,
-/// the app or the script (`open_guard`).
+/// `AXOpen`, except on a `file:` URL item, which is selected instead (`open_guard`).
 fn open_unless_chosen_by_container<'a>(
     element: &'a AXElement,
     deadline: Deadline,
