@@ -85,11 +85,10 @@ Free it with `ad_free_string`. On an infrastructure error `*out` stays null
   and return `0` / `NULL` respectively. `ad_free_handle` checks the adapter
   first, so a null adapter returns `AD_RESULT_ERR_INVALID_ARGS` even with a
   null handle.
-- **Double-free of list handles is undefined.** List handle wrappers are
-  allocated by `Box::into_raw`; the second call would invoke `Box::from_raw` on
-  a freed allocation. Always set the pointer to `NULL` after freeing.
-  `ad_image_buffer_free` checks the allocation registry, so duplicate or foreign
-  `AdImageBuffer` pointers are ignored safely.
+- **Double-free of list handles and `AdImageBuffer` is undefined.** The
+  opaque wrappers are allocated by `Box::into_raw`; the second call
+  would invoke `Box::from_raw` on a freed allocation. Always set the
+  pointer to `NULL` after freeing.
 - **`ad_free_handle` is safe to double-call**: it zeroes `handle.ptr`
   after the platform release, so a follow-up call sees `NULL` and
   returns `AD_RESULT_OK` without re-entering `CFRelease`.
