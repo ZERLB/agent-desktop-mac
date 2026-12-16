@@ -111,16 +111,23 @@ pub(super) fn apply_caret(instruction: &CursorOverlayInstruction, at: Option<&Po
     false
 }
 
-/// Anchors the overlay to the window of the process that owns the target,
-/// looked up again for every instruction, because an action can close that
-/// window or open a sheet over it. Each instruction names its own owner, so
-/// none depends on one before it. Raw coordinates, a drag and the caret that
-/// follows a key press name none, and the overlay draws above every window.
+/// Anchors the overlay to the target window for instructions that draw the
+/// cursor or an effect. Caret-only instructions leave the cursor and label
+/// anchor unchanged, and raw coordinates or drags float above every window.
 pub(super) fn anchor(instruction: &CursorOverlayInstruction) -> &CursorOverlayInstruction {
-    let pid = instruction.owner().map_or(0, ProcessId::get);
-    let at = instruction.destination();
-    unsafe { agent_desktop_cursor_overlay_anchor(pid, at.x, at.y) }
+    if let Some((pid, at)) = anchor_target(instruction) {
+        unsafe { agent_desktop_cursor_overlay_anchor(pid, at.x, at.y) }
+    }
     instruction
+}
+
+fn anchor_target(instruction: &CursorOverlayInstruction) -> Option<(u32, &Point)> {
+    (!is_caret(instruction)).then(|| {
+        (
+            instruction.owner().map_or(0, ProcessId::get),
+            instruction.destination(),
+        )
+    })
 }
 
 pub(super) fn begin_drag(from: &Point, trail: bool) {
