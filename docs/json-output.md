@@ -272,7 +272,7 @@ Windows and Linux read the whole window.
 | `hit` | Meaning |
 |---|---|
 | `reaches_target` | The point lands on the ref or one of its descendants. |
-| `intercepted` | Every candidate probed has something else on top. `match` is the smallest and `intercepted_by` holds that element's `role`, `name`, and `bounds`. A ref action still reaches it; physical input at the point does not. |
+| `intercepted` | Every candidate probed has something else on top. `match` is the smallest and `intercepted_by` holds that element's `role`, `name`, and `bounds`. A ref action can still reach it, though a headed click focuses the target's window and re-checks the point, refusing to dispatch if it stays covered; physical input at the point does not. |
 | `unknown` | The platform answered that it cannot tell. |
 | `cannot_land` | Either the ref could not be resolved or its hit test failed, so neither a ref action nor physical input at the point is verified to reach the element. `ref_error` carries the `code` (such as `STALE_REF` or `AMBIGUOUS_TARGET`), the `kind` from the error `details` when it has one (such as `identity_unproven`), and the `message`. Take a fresh snapshot to re-identify the target, or verify what is visible at the point with a full-display screenshot before falling back to physical input. |
 

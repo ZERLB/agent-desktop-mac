@@ -1,5 +1,8 @@
+use agent_desktop_core::{AppError, Point};
 use clap::Parser;
 use serde::Deserialize;
+
+use super::point::parse_xy;
 
 fn default_max_depth() -> u8 {
     10
@@ -26,4 +29,12 @@ pub(crate) struct ElementAtArgs {
     )]
     #[serde(default)]
     pub timeout_ms: Option<u64>,
+}
+
+impl ElementAtArgs {
+    /// Parses `--xy` into the screen point the command probes.
+    pub(crate) fn point(&self) -> Result<Point, AppError> {
+        let (x, y) = parse_xy(&self.xy)?;
+        Ok(Point { x, y })
+    }
 }

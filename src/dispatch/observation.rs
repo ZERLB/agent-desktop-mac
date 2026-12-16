@@ -11,7 +11,7 @@ use serde_json::Value;
 use crate::cli_args::{
     FindArgs, GetArgs, IsArgs, ScreenshotArgs, SnapshotArgs, element_at::ElementAtArgs,
 };
-use crate::dispatch::parse::{parse_get_property, parse_is_property, parse_xy};
+use crate::dispatch::parse::{parse_get_property, parse_is_property};
 
 pub(super) fn snapshot(
     args: SnapshotArgs,
@@ -83,12 +83,12 @@ pub(super) fn element_at(
     adapter: &dyn PlatformAdapter,
     context: &CommandContext,
 ) -> Result<Value, AppError> {
-    let (x, y) = parse_xy(&args.xy)?;
+    let point = args.point()?;
     element_at_command::execute(
         element_at_command::ElementAtArgs {
             app: args.scope.app,
             window_id: args.scope.window_id,
-            point: agent_desktop_core::Point { x, y },
+            point,
             max_depth: args.max_depth,
             timeout_ms: args.timeout_ms,
         },

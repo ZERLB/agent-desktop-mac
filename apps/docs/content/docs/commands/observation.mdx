@@ -128,7 +128,7 @@ agent-desktop element-at --xy X,Y [--app NAME] [--window-id ID] [--max-depth N] 
 It snapshots the window, takes the refs whose bounds contain the point, and probes them from the smallest up, all within one `--timeout-ms` budget. Only a ref that something else covers is ruled out; the first other outcome is `match`, and `hit` says which:
 
 - `reaches_target`: the point lands on the ref or one of its descendants.
-- `intercepted`: every ref probed has something else on top at the point, usually another window; `match` is the smallest and `intercepted_by` names what covers it. Ref commands such as `click` still reach the element; physical input at the point would not.
+- `intercepted`: every ref probed has something else on top at the point, usually another window; `match` is the smallest and `intercepted_by` names what covers it. Ref commands such as `click` can still reach the element, though a headed click focuses the target's window and re-checks the point, refusing to dispatch if it stays covered; physical input at the point would not reach it.
 - `unknown`: the platform answered that it cannot tell.
 - `cannot_land`: either the ref could not be resolved or its hit test failed, so neither a ref command nor physical input at the point is verified to reach the element. `ref_error` carries the error `code` (for example `STALE_REF` or `AMBIGUOUS_TARGET`), its `kind` when it has one, and the `message`. Take a fresh snapshot to re-identify the target, or verify what is visible at the point with a full-display screenshot before falling back to physical input.
 
