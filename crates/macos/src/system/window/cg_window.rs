@@ -76,21 +76,6 @@ impl WindowRecordScope<'_> {
     }
 }
 
-/// The records one read admits, plus the owner of the first window the read
-/// left out when the caller asked to be told about such owners.
-#[derive(Default)]
-pub(crate) struct ScopedCapture {
-    pub(crate) records: Vec<WindowRecord>,
-    pub(crate) foreign_owner: Option<String>,
-}
-
-/// Which owners of windows outside the scope are worth naming to the caller.
-#[derive(Clone, Copy)]
-pub(crate) enum ForeignOwnerWatch<'a> {
-    Ignored,
-    Named(&'a dyn Fn(i32, &str) -> bool),
-}
-
 pub(crate) fn window_records_until(
     deadline: Deadline,
     scope: WindowRecordScope<'_>,
@@ -104,23 +89,11 @@ pub(crate) fn capture_once(
     deadline: Deadline,
     scope: WindowRecordScope<'_>,
 ) -> Result<Vec<WindowRecord>, AdapterError> {
-    let capture = capture_scoped_until(deadline, scope, ForeignOwnerWatch::Ignored)?;
-    Ok(capture.records)
-}
-
-/// One read that also names the owner of a window the scope leaves out when it
-/// accepts that name, so a caller that asked for one application learns that a
-/// second process of the same application owns a window.
-pub(crate) fn capture_scoped_until(
-    deadline: Deadline,
-    scope: WindowRecordScope<'_>,
-    watch: ForeignOwnerWatch<'_>,
-) -> Result<ScopedCapture, AdapterError> {
     ensure_before_deadline(deadline)?;
-    let mut capture = records_from_dictionaries_watching(window_dictionaries()?, scope, watch)?;
-    super::cg_window_owner::capture_process_instances(&mut capture.records, deadline, scope)?;
+    let mut records = records_from_dictionaries(window_dictionaries()?, scope)?;
+    super::cg_window_owner::capture_process_instances(&mut records, deadline, scope)?;
     ensure_before_deadline(deadline)?;
-    Ok(capture)
+    Ok(records)
 }
 
 /// Repeats a read only while the inventory itself fails. A successful read is
@@ -156,17 +129,7 @@ pub(crate) fn records_from_dictionaries(
     dictionaries: Vec<WindowDictionary>,
     scope: WindowRecordScope<'_>,
 ) -> Result<Vec<WindowRecord>, AdapterError> {
-    let capture =
-        records_from_dictionaries_watching(dictionaries, scope, ForeignOwnerWatch::Ignored)?;
-    Ok(capture.records)
-}
-
-fn records_from_dictionaries_watching(
-    dictionaries: Vec<WindowDictionary>,
-    scope: WindowRecordScope<'_>,
-    watch: ForeignOwnerWatch<'_>,
-) -> Result<ScopedCapture, AdapterError> {
-    let mut capture = ScopedCapture::default();
+    let mut records = Vec::new();
     for dictionary in dictionaries {
         let pid = i32::try_from(required_int_field(&dictionary, "kCGWindowOwnerPID")?)
             .map_err(|_| invalid_field_error("kCGWindowOwnerPID"))?;
@@ -174,13 +137,6 @@ fn records_from_dictionaries_watching(
             continue;
         }
         if !scope.admits_owner(pid) {
-            if let ForeignOwnerWatch::Named(admits) = watch
-                && capture.foreign_owner.is_none()
-                && let Some(owner) = string_field(&dictionary, "kCGWindowOwnerName")
-                && admits(pid, &owner)
-            {
-                capture.foreign_owner = Some(owner);
-            }
             continue;
         }
         let (listed, visible) = dictionary_listing(&dictionary)?;
@@ -188,10 +144,10 @@ fn records_from_dictionaries_watching(
             continue;
         }
         if let Some(record) = record_from_dictionary(&dictionary, scope, visible)? {
-            capture.records.push(record);
+            records.push(record);
         }
     }
-    Ok(capture)
+    Ok(records)
 }
 
 /// One window record from a CoreGraphics dictionary, or `None` when the scope skips it.

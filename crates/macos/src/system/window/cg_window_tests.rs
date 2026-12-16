@@ -142,13 +142,14 @@ fn a_failing_read_retries_until_the_deadline_and_reports_its_attempts() {
 }
 
 #[test]
-fn pid_set_scope_keeps_every_matching_process_and_drops_other_owners() {
+fn pid_set_scope_keeps_selected_owners_and_drops_a_same_name_owner() {
     let eligible = rustc_hash::FxHashSet::from_iter([10, 11]);
     let records = scoped_records(
         vec![
             window_dictionary("Target", 10, 7, true),
-            window_dictionary("Other", 20, 8, true),
-            window_dictionary("Target", 11, 9, true),
+            window_dictionary("Target", 20, 8, true),
+            window_dictionary("Other", 21, 9, true),
+            window_dictionary("Target", 11, 10, true),
         ],
         WindowRecordScope::Pids(&eligible),
     );
@@ -199,39 +200,6 @@ fn a_scoped_read_still_fails_on_a_dictionary_it_cannot_use_for_the_target() {
 
     assert_eq!(error.code, ErrorCode::AppUnresponsive);
     assert_eq!(error.details.unwrap()["source"], "core_graphics_windows");
-}
-
-#[test]
-fn a_scoped_read_names_the_owner_of_a_window_it_left_out() {
-    let eligible = rustc_hash::FxHashSet::from_iter([10]);
-    let capture = records_from_dictionaries_watching(
-        vec![
-            window_dictionary("Target", 10, 7, true),
-            window_dictionary("Second", 20, 8, true),
-        ],
-        WindowRecordScope::Pids(&eligible),
-        ForeignOwnerWatch::Named(&|_pid, owner| owner == "Second"),
-    )
-    .unwrap();
-
-    assert_eq!(capture.records.len(), 1);
-    assert_eq!(capture.foreign_owner.as_deref(), Some("Second"));
-}
-
-#[test]
-fn a_scoped_read_ignores_an_owner_the_caller_does_not_ask_about() {
-    let capture = records_from_dictionaries_watching(
-        vec![
-            window_dictionary("Target", 10, 7, true),
-            window_dictionary("Second", 20, 8, true),
-        ],
-        WindowRecordScope::Pid(10),
-        ForeignOwnerWatch::Ignored,
-    )
-    .unwrap();
-
-    assert_eq!(capture.records.len(), 1);
-    assert!(capture.foreign_owner.is_none());
 }
 
 fn records_fixture(visible: bool) -> Vec<WindowRecord> {

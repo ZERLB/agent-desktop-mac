@@ -134,16 +134,3 @@ fn an_app_whose_every_pid_is_denied_fails_and_any_readable_pid_passes() {
     assert!(check(&[(1, Gone)]).is_ok());
     assert!(check(&[]).is_ok());
 }
-
-#[test]
-fn bundle_id_filter_watches_only_pids_absent_from_the_owner_snapshot() {
-    let watched = watched_owner_names_for([("Editor", Some("EditorBinary"))], "com.example.Editor");
-    let known = rustc_hash::FxHashSet::from_iter([10, 20]);
-    let watch =
-        |pid: i32, owner: &str| !known.contains(&pid) && matches_watched_owner(owner, &watched);
-
-    assert!(!watch(20, "Editor"));
-    assert!(watch(30, "Editor"));
-    assert!(watch(30, "EditorBinary"));
-    assert!(!watch(30, "OtherApp"));
-}

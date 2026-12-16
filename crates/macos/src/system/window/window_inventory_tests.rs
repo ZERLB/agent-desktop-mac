@@ -1,35 +1,7 @@
 use super::*;
 use crate::system::window::cg_window::WindowRecord;
-use crate::system::window::cg_window_owner::validate_scoped_capture;
 use agent_desktop_core::{Deadline, Rect};
-use rustc_hash::{FxHashMap, FxHashSet};
-
-#[derive(Clone)]
-struct ScopedOwners(FxHashMap<i32, f64>);
-
-impl crate::system::window::window_inventory_global::OwnerSnapshotView for ScopedOwners {
-    fn eligible_pids(&self) -> rustc_hash::FxHashSet<i32> {
-        self.0.keys().copied().collect()
-    }
-
-    fn generation(
-        &self,
-        pid: i32,
-    ) -> Option<crate::system::window::window_inventory_global::OwnerGeneration> {
-        self.0
-            .get(&pid)
-            .copied()
-            .map(crate::system::window::window_inventory_global::OwnerGeneration::LaunchTime)
-    }
-
-    fn frontmost_pid(&self) -> Option<i32> {
-        None
-    }
-
-    fn same_generation(&self, other: &Self) -> bool {
-        self.0 == other.0
-    }
-}
+use rustc_hash::FxHashMap;
 
 fn ax_state(
     focused: FocusedWindowIdentity,
@@ -251,63 +223,6 @@ fn explicit_app_filter_distinguishes_not_running_from_no_windows() {
 
     let running = rustc_hash::FxHashSet::from_iter([42]);
     assert!(require_running_app(&running, "WhatsApp").is_ok());
-}
-
-fn live_owner() -> (i32, String, f64) {
-    let pid = i32::try_from(std::process::id()).expect("test pid fits macOS pid_t");
-    let token = crate::system::process::process_identity::token_for_pid(pid)
-        .unwrap()
-        .expect("current process token");
-    let launch = token
-        .split(':')
-        .nth(1)
-        .and_then(|seconds| seconds.parse::<u64>().ok())
-        .expect("token names its start second");
-    (pid, token, launch as f64)
-}
-
-#[test]
-fn scoped_validation_binds_every_record_to_the_live_instance() {
-    let (pid, token, launch) = live_owner();
-    let owners = ScopedOwners(FxHashMap::from_iter([(pid, launch), (pid + 1, 1.0)]));
-    let selected = FxHashSet::from_iter([pid]);
-    let mut source = record("App", pid, "Window", 7);
-    source.process_instance = Some(token.clone());
-
-    validate_scoped_capture(&owners, &selected, std::slice::from_ref(&source)).unwrap();
-
-    let mut parts = token.split(':');
-    let stale = format!(
-        "{}:{}:{}",
-        parts.next().unwrap(),
-        parts.next().and_then(|s| s.parse::<u64>().ok()).unwrap() + 1,
-        parts.next().unwrap()
-    );
-    let mut stale_record = source;
-    stale_record.process_instance = Some(stale);
-
-    let error = validate_scoped_capture(&owners, &selected, &[stale_record]).unwrap_err();
-
-    assert_eq!(
-        error.details.unwrap()["phase"],
-        "process_generation_changed"
-    );
-}
-
-#[test]
-fn scoped_validation_rejects_a_selected_owner_that_is_replaced_or_gone() {
-    let (pid, _, launch) = live_owner();
-    for (owner_pid, launch_time, phase) in [
-        (pid, launch + 60.0, "selected_owner_replaced"),
-        (i32::MAX, 1.0, "selected_owner_exited"),
-    ] {
-        let owners = ScopedOwners(FxHashMap::from_iter([(owner_pid, launch_time)]));
-        let selected = FxHashSet::from_iter([owner_pid]);
-
-        let error = validate_scoped_capture(&owners, &selected, &[]).unwrap_err();
-
-        assert_eq!(error.details.unwrap()["phase"], phase);
-    }
 }
 
 fn record(app_name: &str, pid: i32, title: &str, window_number: i64) -> WindowRecord {
