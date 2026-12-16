@@ -35,9 +35,6 @@ pub(crate) fn update(control: &CursorOverlayControl) -> Result<(), AdapterError>
     if send_until(&socket, control, deadline)? {
         return Ok(());
     }
-    if control.agent_id().is_none() {
-        retire_legacy(control, deadline);
-    }
     if control.is_transient() {
         return Ok(());
     }
@@ -198,14 +195,6 @@ fn terminate_child(child: &mut std::process::Child) -> bool {
     let _ = child.kill();
     Deadline::detached_after(2_000)
         .is_ok_and(|deadline| super::super::process::poll_reap(child, deadline))
-}
-
-fn retire_legacy(control: &CursorOverlayControl, deadline: Deadline) {
-    let Ok(socket) = super::endpoint::legacy_path(control.session_id()) else {
-        return;
-    };
-    let disable = CursorOverlayControl::disable(control.session_id().to_owned());
-    let _ = send_until(&socket, &disable, deadline);
 }
 
 fn send_until(

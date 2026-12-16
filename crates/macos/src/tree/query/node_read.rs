@@ -29,6 +29,7 @@ pub(crate) fn read_node(
         stats,
         usage,
         requirements,
+        value_mode,
         deadline,
         child_plan,
     } = context;
@@ -36,6 +37,7 @@ pub(crate) fn read_node(
     let read = crate::tree::properties::element::fetch_node_attrs_with_status_for(
         element,
         requirements,
+        value_mode,
         deadline,
         usage,
     );

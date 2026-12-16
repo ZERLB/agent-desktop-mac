@@ -84,3 +84,14 @@ fn unavailable(mut result: ActionResult) -> ActionResult {
 #[cfg(test)]
 #[path = "post_action_typing_tests.rs"]
 mod tests;
+
+/// What to try when typed text did not land: a plain field takes the full value
+/// with `set-value`; a rich editor takes only keys, so it is clicked and typed again.
+pub(super) fn mismatch_suggestion() -> String {
+    format!(
+        "Some fields, often in Chromium and Electron apps, accept typed text without applying it. \
+         Read the field with 'get'. A plain field takes the full intended value with 'set-value'; \
+         a rich editor (chat box, document body) takes only keys: click it, then retry 'type'. {}",
+        crate::headed_mode_suggestion("types with the physical keyboard in the user's window")
+    )
+}

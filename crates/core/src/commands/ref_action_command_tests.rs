@@ -159,6 +159,7 @@ fn returns_action_success_without_a_synthetic_menu_probe() {
             ref_id: format!("@{}:e1", snapshot_id),
             timeout_ms: None,
         },
+        Action::RightClick,
         &ProbeFailingAdapter { tree_error: None },
         &CommandContext::default(),
     )
@@ -178,6 +179,7 @@ fn right_click_result_does_not_depend_on_a_followup_tree_probe() {
             ref_id: format!("@{}:e1", snapshot_id),
             timeout_ms: None,
         },
+        Action::RightClick,
         &ProbeFailingAdapter {
             tree_error: Some(ErrorCode::ElementNotFound),
         },

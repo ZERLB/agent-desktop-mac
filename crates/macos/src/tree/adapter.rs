@@ -254,22 +254,6 @@ impl ObservationOps for MacOSAdapter {
         Ok(None)
     }
 
-    fn get_live_actions(
-        &self,
-        handle: &NativeHandle,
-        deadline: Deadline,
-    ) -> Result<Option<Vec<String>>, AdapterError> {
-        #[cfg(target_os = "macos")]
-        {
-            Ok(Some(crate::actions::post_state::read_live_actions(
-                ax_element(handle)?,
-                deadline,
-            )?))
-        }
-        #[cfg(not(target_os = "macos"))]
-        Err(AdapterError::not_supported("get_live_actions"))
-    }
-
     fn get_insertion_caret(
         &self,
         handle: &NativeHandle,

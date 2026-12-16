@@ -277,12 +277,7 @@ fn mismatch_error(action: &Action) -> AdapterError {
         "Post-action state does not match the requested change",
     );
     if matches!(action, Action::TypeText(_)) {
-        return error.with_suggestion(format!(
-            "Some fields, often in Chromium and Electron apps, accept typed text without applying it. \
-             Read the field with 'get'. A plain field takes the full intended value with 'set-value'; \
-             a rich editor (chat box, document body) takes only keys: click it, then retry 'type'. {}",
-            crate::headed_mode_suggestion("types with the physical keyboard in the user's window")
-        ));
+        return error.with_suggestion(typing::mismatch_suggestion());
     }
     error
 }
@@ -388,13 +383,15 @@ fn verification_error(
 
 #[path = "post_action_replaced.rs"]
 mod replaced;
+#[cfg(test)]
+#[path = "post_action_tests.rs"]
+mod tests;
+#[cfg(test)]
+#[path = "post_action_toggle_tests.rs"]
+mod toggle_tests;
 #[path = "post_action_typing.rs"]
 mod typing;
 
 #[cfg(test)]
-#[path = "post_action_tests.rs"]
-mod tests;
-
-#[cfg(test)]
-#[path = "post_action_toggle_tests.rs"]
-mod toggle_tests;
+#[path = "post_action_property_tests.rs"]
+mod post_action_property_tests;
