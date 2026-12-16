@@ -71,18 +71,6 @@ impl<'a> CaptureProof<'a> {
         self
     }
 
-    /// Whether `entry`, allocated at `path`, is proven. The path is read the way
-    /// allocation wrote it: the start node's own path, then child positions in
-    /// the projection, which skips no child the observation kept even when the
-    /// native indices have gaps.
-    pub(crate) fn proves(&self, entry: &RefEntry, path: &[usize]) -> bool {
-        self.index_at(path).is_some_and(|index| {
-            let mut candidate = entry.clone();
-            self.prove_node(&mut candidate, index);
-            candidate.identity.proof.is_unique()
-        })
-    }
-
     /// Whether the node allocated at `path` left its value unread, so a name
     /// it reports cannot be told apart from that value.
     pub(crate) fn value_unread_at(&self, path: &[usize]) -> bool {
