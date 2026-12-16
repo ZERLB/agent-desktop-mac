@@ -29,8 +29,8 @@ pub struct ElementAtArgs {
 
 /// What one candidate says about the point. `Hit` is the platform's answer
 /// for a ref that landed, and `Unknown` in it means the platform cannot tell.
-/// `CannotLand` means the ref cannot be resolved or probed, so a ref action on
-/// it fails whatever the hit test would say.
+/// `CannotLand` means the ref could not be resolved to a live element, so a ref
+/// action on it fails whatever the hit test would say.
 #[derive(Debug)]
 pub(crate) enum Verdict {
     Hit(HitTestResult),
@@ -71,20 +71,18 @@ pub fn execute(
         context,
         deadline,
     )?;
-    if deadline.is_expired() {
-        return Err(deadline.timeout_error().into());
-    }
-    let candidates = candidates_at(&result.tree, &args.point);
+    deadline.ensure_remaining()?;
+    let candidates = scan_candidates(&result.tree, &args.point, deadline)?;
     let chosen = settle(&candidates, |node| {
         probe(adapter, &result, node, &args.point, deadline)
     })?;
     Ok(response(&result, &args.point, &candidates, chosen))
 }
 
-/// Lands the candidate's ref and hit-tests it under the shared budget. A probe
-/// that starts, or answers, once the budget is spent fails the command with the
-/// deadline's timeout, whatever it would have reported; an error that arrives
-/// with budget left is the ref's own answer, reported as `cannot_land`.
+/// Lands the candidate's ref and hit-tests it under the shared deadline. A probe
+/// that answers once the budget is spent times out; otherwise a landing error is
+/// `cannot_land`, an unsupported hit test is `unknown`, and any other hit-test
+/// error is preserved.
 fn probe(
     adapter: &dyn PlatformAdapter,
     result: &snapshot::SnapshotResult,
@@ -92,17 +90,22 @@ fn probe(
     point: &Point,
     deadline: crate::Deadline,
 ) -> Result<Verdict, AppError> {
-    if deadline.is_expired() {
-        return Err(deadline.timeout_error().into());
-    }
-    let outcome = land(adapter, result, node, deadline)
-        .and_then(|handle| adapter.hit_test(&handle, point.clone(), deadline));
-    if deadline.is_expired() {
-        return Err(deadline.timeout_error().into());
-    }
-    match outcome {
+    deadline.ensure_remaining()?;
+    let handle = match land(adapter, result, node, deadline) {
+        Ok(handle) => handle,
+        Err(error) => {
+            deadline.ensure_remaining()?;
+            return Ok(Verdict::CannotLand(error));
+        }
+    };
+    let hit = adapter.hit_test(&handle, point.clone(), deadline);
+    deadline.ensure_remaining()?;
+    match hit {
         Ok(hit) => Ok(Verdict::Hit(hit)),
-        Err(error) => Ok(Verdict::CannotLand(error)),
+        Err(error) if error.code == crate::ErrorCode::PlatformNotSupported => {
+            Ok(Verdict::Hit(HitTestResult::Unknown))
+        }
+        Err(error) => Err(error.into()),
     }
 }
 
@@ -116,7 +119,19 @@ fn land(
     let entry = result.refmap.get(&local_ref).ok_or_else(|| {
         AdapterError::new(crate::ErrorCode::StaleRef, "Ref is not in the snapshot")
     })?;
-    crate::refs::resolve_saved_ref::land_saved_ref(adapter, entry, deadline)
+    crate::refs::resolve_saved_ref::resolve_saved_ref(adapter, entry, deadline, None)
+}
+
+/// Candidates holding point in tree, failing with the timeout once the scan
+/// outlives deadline.
+fn scan_candidates<'a>(
+    tree: &'a AccessibilityNode,
+    point: &Point,
+    deadline: crate::Deadline,
+) -> Result<Vec<(&'a AccessibilityNode, Rect)>, AppError> {
+    let candidates = candidates_at(tree, point);
+    deadline.ensure_remaining()?;
+    Ok(candidates)
 }
 
 fn validate_point(point: &Point) -> Result<(), AppError> {
@@ -274,3 +289,7 @@ pub(crate) fn attach_completeness(response: &mut Value, complete: bool, nodes_ob
 #[cfg(test)]
 #[path = "element_at_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "element_at_probe_tests.rs"]
+mod probe_tests;
