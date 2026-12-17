@@ -64,6 +64,9 @@ pub(crate) fn description_field(
             LocatorField::Known(text.to_owned())
         };
     }
+    if status.described_by_unknown() {
+        return LocatorField::Unknown;
+    }
     resolve_description(evidence, &slot_status(status, role, children_complete))
 }
 
@@ -366,5 +369,25 @@ mod tests {
             description_field(&evidence, None, &status, Some("AXButton"), true),
             LocatorField::Unknown
         );
+    }
+
+    #[test]
+    fn an_unread_custom_content_slot_keeps_a_name_read_from_a_weaker_source() {
+        let mut status = NodeAttributeStatus::default();
+        status.record_slot_error(
+            crate::tree::properties::node_attribute_status::CUSTOM_CONTENT,
+            accessibility_sys::kAXErrorCannotComplete,
+        );
+        let mut sources = [(); 3].map(|()| NameEvidence::default());
+        sources[0].description = Some("Open Aurora".into());
+        sources[1].child_label = Some("Open Aurora".into());
+        sources[2].placeholder = Some("Open Aurora".into());
+
+        for evidence in sources {
+            assert_eq!(
+                name_field(&evidence, &status, Some("AXButton"), true),
+                LocatorField::Known("Open Aurora".into())
+            );
+        }
     }
 }

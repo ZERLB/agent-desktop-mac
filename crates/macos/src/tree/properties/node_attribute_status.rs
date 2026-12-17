@@ -48,15 +48,15 @@ pub(crate) struct NodeAttributeStatus {
 }
 
 impl NodeAttributeStatus {
-    /// An unread `AXCustomContent` may hold the description, so it leaves the
-    /// description unknown as well.
     pub(crate) fn record_slot_error(&mut self, index: usize, error: i32) {
-        let described = if index == CUSTOM_CONTENT {
-            bit(DESCRIPTION)
-        } else {
-            0
-        };
-        self.record_error(bit(index) | described, error);
+        self.record_error(bit(index), error);
+    }
+
+    /// Whether the description published apart from the name sources could not
+    /// be read. It is kept apart from `DESCRIPTION`, which is a name source, so
+    /// an unread `AXCustomContent` never makes a name unknown.
+    pub(crate) fn described_by_unknown(&self) -> bool {
+        self.field_unknown(CUSTOM_CONTENT)
     }
 
     pub(crate) fn record_native_slot_error(&mut self, index: usize, error: i32) {
@@ -221,6 +221,18 @@ mod tests {
             assert_eq!(status.cannot_complete, error == kAXErrorCannotComplete);
             assert_eq!(status.invalid_element, error == kAXErrorInvalidUIElement);
             assert_eq!(status.api_disabled, error == kAXErrorAPIDisabled);
+        }
+    }
+
+    #[test]
+    fn an_unread_custom_content_slot_leaves_the_name_sources_known() {
+        let mut status = NodeAttributeStatus::default();
+        status.record_native_slot_error(CUSTOM_CONTENT, kAXErrorCannotComplete);
+
+        assert!(status.described_by_unknown());
+        assert!(status.cannot_complete);
+        for index in [TITLE, DESCRIPTION, LABEL, PLACEHOLDER, TITLE_ELEMENT] {
+            assert!(!status.field_unknown(index));
         }
     }
 
