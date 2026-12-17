@@ -3,7 +3,7 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt};
 use std::path::{Path, PathBuf};
 
-pub(super) const PROTOCOL_VERSION: &str = "v2";
+pub(super) const PROTOCOL_VERSION: &str = "v3";
 
 pub(super) fn path(session_id: &str, agent_id: Option<&str>) -> Result<PathBuf, AdapterError> {
     let root = session::agent_desktop_dir()
@@ -14,6 +14,48 @@ pub(super) fn path(session_id: &str, agent_id: Option<&str>) -> Result<PathBuf, 
     Ok(path)
 }
 
+/// One protocol version older than this build's, and whether its renderers
+/// also bound one socket per agent.
+struct RetiredVersion {
+    version: Option<&'static str>,
+    per_agent: bool,
+}
+
+/// Every retired protocol version, oldest first: the unversioned first one,
+/// which bound one socket per session, then v2, which added one socket per
+/// agent. A renderer left running under any of them still draws, so teardown
+/// must reach them all.
+const RETIRED_VERSIONS: [RetiredVersion; 2] = [
+    RetiredVersion {
+        version: None,
+        per_agent: false,
+    },
+    RetiredVersion {
+        version: Some("v2"),
+        per_agent: true,
+    },
+];
+
+/// The agent-less socket of every retired version, plus the socket `agent_id`
+/// held under each version that bound one per agent. Missing the per-agent one
+/// left the previous cursor drawing for the session's whole life, because that
+/// renderer draws alone.
+fn retired_root_paths(root: &Path, session_id: &str, agent_id: Option<&str>) -> Vec<PathBuf> {
+    let mut paths = Vec::with_capacity(RETIRED_VERSIONS.len() + 1);
+    for retired in RETIRED_VERSIONS {
+        if let Some(agent_id) = agent_id.filter(|_| retired.per_agent) {
+            paths.push(path_for_version(
+                root,
+                session_id,
+                Some(agent_id),
+                retired.version,
+            ));
+        }
+        paths.push(path_for_version(root, session_id, None, retired.version));
+    }
+    paths
+}
+
 pub(super) fn lock_path() -> Result<PathBuf, AdapterError> {
     let root = session::agent_desktop_dir()
         .map_err(|error| AdapterError::new(ErrorCode::InvalidArgs, error.to_string()))?;
@@ -21,15 +63,24 @@ pub(super) fn lock_path() -> Result<PathBuf, AdapterError> {
 }
 
 fn path_for_root(root: &Path, session_id: &str, agent_id: Option<&str>) -> PathBuf {
+    path_for_version(root, session_id, agent_id, Some(PROTOCOL_VERSION))
+}
+
+fn path_for_version(
+    root: &Path,
+    session_id: &str,
+    agent_id: Option<&str>,
+    version: Option<&str>,
+) -> PathBuf {
     let name = match agent_id {
         Some(agent_id) => format!(
             ".cursor-overlay-{:016x}-{:016x}.sock",
-            endpoint_hash(root, session_id, Some(PROTOCOL_VERSION)),
+            endpoint_hash(root, session_id, version),
             endpoint_hash(root, agent_id, Some("agent")),
         ),
         None => format!(
             ".cursor-overlay-{:016x}.sock",
-            endpoint_hash(root, session_id, Some(PROTOCOL_VERSION))
+            endpoint_hash(root, session_id, version)
         ),
     };
     socket_for_name(root, name)
@@ -101,10 +152,10 @@ fn validate_private_directory(parent: &Path) -> Result<bool, AdapterError> {
     Ok(true)
 }
 
-fn validate_socket_path(path: &Path) -> Result<(), AdapterError> {
+fn validate_socket_path(path: &Path) -> Result<bool, AdapterError> {
     match std::fs::symlink_metadata(path) {
         Ok(_) => {}
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
         Err(error) => {
             return Err(
                 AdapterError::internal("Could not verify the cursor overlay socket")
@@ -117,7 +168,7 @@ fn validate_socket_path(path: &Path) -> Result<(), AdapterError> {
             "Cursor overlay socket is not owned by the current user",
         ));
     }
-    Ok(())
+    Ok(true)
 }
 
 fn is_private_socket(path: &Path) -> bool {
@@ -137,55 +188,79 @@ pub(super) fn discover(
     discover_for_root(&root, session_id)
 }
 
-/// Socket path used before the endpoint name carried a protocol version.
-fn legacy_path_for_root(root: &Path, session_id: &str) -> PathBuf {
-    socket_for_name(
-        root,
-        format!(
-            ".cursor-overlay-{:016x}.sock",
-            endpoint_hash(root, session_id, None)
-        ),
-    )
-}
-
 /// Lists every private socket a live renderer for the session can be behind,
-/// including the pre-v2 name so teardown reaches a renderer started before an
-/// upgrade. Only teardown calls this.
+/// including the names of retired versions so teardown reaches a renderer
+/// started before an upgrade. Only teardown calls this.
 fn discover_for_root(
     root: &Path,
     session_id: &str,
 ) -> Result<(Vec<PathBuf>, Option<AdapterError>), AdapterError> {
-    let prefix = format!(
-        ".cursor-overlay-{:016x}-",
-        endpoint_hash(root, session_id, Some(PROTOCOL_VERSION))
-    );
+    let prefixes = session_prefixes(root, session_id);
     let fallback = private_fallback_root();
-    let expected = path_for_root(root, session_id, None);
-    ensure_socket_parent(&expected)?;
+    let mut first_error = None;
     let mut paths = Vec::new();
-    for candidate in [expected, legacy_path_for_root(root, session_id)] {
-        if is_private_socket(&candidate) {
-            paths.push(candidate);
+    for candidate in std::iter::once(path_for_root(root, session_id, None))
+        .chain(retired_root_paths(root, session_id, None))
+    {
+        match ensure_socket_parent(&candidate).and_then(|()| validate_socket_path(&candidate)) {
+            Ok(true) => paths.push(candidate),
+            Ok(false) => {}
+            Err(error) => {
+                first_error.get_or_insert(error);
+            }
         }
     }
     let needs_fallback =
         path_for_root(root, session_id, Some("agent")).parent() == Some(fallback.as_path());
-    let directories = if needs_fallback && validate_private_directory(&fallback)? {
-        vec![root.to_path_buf(), fallback]
+    let directories = if needs_fallback {
+        match validate_private_directory(&fallback) {
+            Ok(true) => vec![root.to_path_buf(), fallback],
+            Ok(false) => vec![root.to_path_buf()],
+            Err(error) => {
+                first_error.get_or_insert(error);
+                vec![root.to_path_buf()]
+            }
+        }
     } else {
         vec![root.to_path_buf()]
     };
-    let (mut scanned, listing_error) = collect_session_sockets(&directories, &prefix);
-    paths.append(&mut scanned);
+    let mut listing_error = None;
+    for prefix in &prefixes {
+        let (mut scanned, error) = collect_session_sockets(&directories, prefix);
+        paths.append(&mut scanned);
+        listing_error = listing_error.or(error);
+    }
     paths.sort();
     paths.dedup();
-    let listing_error = listing_error.map(|detail| {
-        AdapterError::internal(
-            "Cursor overlay socket directory could not be fully listed; teardown was not confirmed",
+    if let Some(detail) = listing_error {
+        first_error.get_or_insert_with(|| {
+            AdapterError::internal(
+                "Cursor overlay socket directory could not be fully listed; teardown was not confirmed",
+            )
+            .with_platform_detail(detail)
+        });
+    }
+    Ok((paths, first_error))
+}
+
+/// The agent socket prefix of this version and of every retired version that
+/// bound one socket per agent, because discovery is how teardown finds the
+/// per-agent sockets whose ids it was never told.
+fn session_prefixes(root: &Path, session_id: &str) -> Vec<String> {
+    std::iter::once(Some(PROTOCOL_VERSION))
+        .chain(
+            RETIRED_VERSIONS
+                .iter()
+                .filter(|retired| retired.per_agent)
+                .map(|retired| retired.version),
         )
-        .with_platform_detail(detail)
-    });
-    Ok((paths, listing_error))
+        .map(|version| {
+            format!(
+                ".cursor-overlay-{:016x}-",
+                endpoint_hash(root, session_id, version)
+            )
+        })
+        .collect()
 }
 
 fn collect_session_sockets(

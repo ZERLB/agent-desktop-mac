@@ -1,6 +1,7 @@
 use super::{
     CHILD_ARGV_FLAG, PROTOCOL_GENERATION, PROTOCOL_GENERATIONS, child_arguments,
     parse_child_arguments, pipe_name, pipe_name_for_generation, retired_generations,
+    retired_session_prefixes, session_prefix_for_generation, session_prefixes,
 };
 use std::path::Path;
 
@@ -210,4 +211,54 @@ fn the_child_argv_round_trips_its_agent() {
             Some("a".to_owned())
         ))
     );
+}
+
+/// Discovery matches a listed pipe against these prefixes, so a set holding
+/// only the live generation's prefix would stop a session's own renderers and
+/// leave a retired generation's agents drawing.
+#[test]
+fn the_session_prefixes_reach_the_agents_of_the_retired_generations() {
+    let prefixes = session_prefixes(root(), "s0000001");
+
+    assert_eq!(
+        prefixes,
+        PROTOCOL_GENERATIONS
+            .iter()
+            .map(|generation| session_prefix_for_generation(root(), "s0000001", generation))
+            .collect::<Vec<_>>()
+    );
+    assert!(
+        prefixes.contains(&session_prefix_for_generation(root(), "s0000001", "w1")),
+        "a retired generation's agents are still this session's to stop"
+    );
+    for generation in PROTOCOL_GENERATIONS {
+        let name = pipe_name_for_generation(root(), "s0000001", Some("agent-a"), generation);
+        let bare = name
+            .strip_prefix(r"\\.\pipe\")
+            .expect("an endpoint is a pipe name");
+        assert!(
+            prefixes
+                .iter()
+                .any(|prefix| bare.starts_with(prefix.as_str())),
+            "a {generation} agent endpoint {bare} is unreachable by discovery"
+        );
+    }
+}
+
+#[test]
+fn retired_session_prefixes_exclude_the_live_generation() {
+    let retired = retired_session_prefixes(root(), "s0000001");
+
+    assert_eq!(
+        retired,
+        retired_generations(&PROTOCOL_GENERATIONS)
+            .iter()
+            .map(|generation| { session_prefix_for_generation(root(), "s0000001", generation) })
+            .collect::<Vec<_>>()
+    );
+    assert!(!retired.contains(&session_prefix_for_generation(
+        root(),
+        "s0000001",
+        PROTOCOL_GENERATION
+    )));
 }

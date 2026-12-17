@@ -101,12 +101,65 @@ fn socket_validation_uses_the_shared_ownership_predicate() {
 }
 
 #[test]
+fn teardown_scans_the_prefix_of_every_older_version() {
+    let root = Path::new("/private/tmp/state");
+    let v2 = format!(
+        ".cursor-overlay-{:016x}-",
+        endpoint_hash(root, "s", Some("v2"))
+    );
+    let prefixes = session_prefixes(root, "s");
+    assert!(prefixes.contains(&v2) && prefixes.len() == 2);
+}
+
+/// An agent's upgrade must silence the renderer a retired version left on that
+/// agent's own socket. It draws on its own, so retiring only the agent-less
+/// sockets left the previous cursor on screen for the whole session.
+#[test]
+fn an_agent_upgrade_retires_that_agents_socket_of_every_per_agent_version() {
+    let root = Path::new("/private/tmp/state");
+    let retired = retired_root_paths(root, "run-1", Some("agent-a"));
+
+    assert_eq!(
+        retired,
+        vec![
+            path_for_version(root, "run-1", None, None),
+            path_for_version(root, "run-1", Some("agent-a"), Some("v2")),
+            path_for_version(root, "run-1", None, Some("v2")),
+        ]
+    );
+    assert!(
+        !retired.contains(&path_for_version(
+            root,
+            "run-1",
+            Some("agent-b"),
+            Some("v2")
+        )),
+        "another agent's renderer is not this agent's to retire"
+    );
+}
+
+/// A session-wide control names no agent, so it retires the agent-less sockets
+/// of every retired version and nothing per agent.
+#[test]
+fn a_session_upgrade_retires_only_the_agent_less_sockets() {
+    let root = Path::new("/private/tmp/state");
+
+    assert_eq!(
+        retired_root_paths(root, "run-1", None),
+        vec![
+            path_for_version(root, "run-1", None, None),
+            path_for_version(root, "run-1", None, Some("v2")),
+        ]
+    );
+}
+
+#[test]
 fn teardown_discovers_the_pre_v2_socket_while_startup_keeps_the_versioned_one() {
     let root = std::env::temp_dir().join(format!("ae-d{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).expect("create teardown root");
     let current = path_for_root(&root, "run-1", None);
-    let legacy = legacy_path_for_root(&root, "run-1");
+    let legacy = path_for_version(&root, "run-1", None, None);
     assert_ne!(legacy, current);
     let legacy_name = legacy.file_name().unwrap().to_string_lossy().into_owned();
     let legacy_hash = legacy_name
@@ -152,4 +205,28 @@ fn partial_listing_keeps_sockets_but_reports_unconfirmed_teardown() {
     assert!(error.is_some());
     drop(listener);
     std::fs::remove_dir_all(&directory).expect("remove scan directory");
+}
+
+#[test]
+fn invalid_retired_socket_keeps_healthy_sockets_and_reports_first_error() {
+    if unsafe { libc::geteuid() } == 0 {
+        return;
+    }
+    let root = PathBuf::from("/tmp").join(format!("ae-i{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).expect("create teardown root");
+    let current = path_for_root(&root, "run-1", None);
+    let per_agent = path_for_root(&root, "run-1", Some("agent-a"));
+    let retired = path_for_version(&root, "run-1", None, Some("v2"));
+    std::fs::write(&retired, "probe").expect("write invalid retired socket");
+    let current_listener = bind_private_socket(&current);
+    let per_agent_listener = bind_private_socket(&per_agent);
+    let (paths, error) = discover_for_root(&root, "run-1").expect("discover session sockets");
+    assert!(paths.contains(&current), "{paths:?}");
+    assert!(paths.contains(&per_agent), "{paths:?}");
+    assert!(!paths.contains(&retired), "{paths:?}");
+    assert!(error.is_some());
+    drop(current_listener);
+    drop(per_agent_listener);
+    std::fs::remove_dir_all(&root).expect("remove teardown root");
 }
