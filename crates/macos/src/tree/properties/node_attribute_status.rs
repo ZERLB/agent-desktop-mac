@@ -26,8 +26,9 @@ pub(crate) const SIZE: usize = 19;
 pub(crate) const VERTICAL_SCROLLBAR: usize = 20;
 pub(crate) const HORIZONTAL_SCROLLBAR: usize = 21;
 pub(crate) const SUBROLE: usize = 22;
-const READONLY_PROBE: usize = 23;
-const ATTRIBUTE_COUNT: usize = 23;
+pub(crate) const CUSTOM_CONTENT: usize = 23;
+const READONLY_PROBE: usize = 24;
+const ATTRIBUTE_COUNT: usize = 24;
 
 const ROLE_MASK: u32 = bit(ROLE) | bit(SUBROLE);
 const STATE_MASK: u32 =
@@ -47,8 +48,15 @@ pub(crate) struct NodeAttributeStatus {
 }
 
 impl NodeAttributeStatus {
+    /// An unread `AXCustomContent` may hold the description, so it leaves the
+    /// description unknown as well.
     pub(crate) fn record_slot_error(&mut self, index: usize, error: i32) {
-        self.record_error(bit(index), error);
+        let described = if index == CUSTOM_CONTENT {
+            bit(DESCRIPTION)
+        } else {
+            0
+        };
+        self.record_error(bit(index) | described, error);
     }
 
     pub(crate) fn record_native_slot_error(&mut self, index: usize, error: i32) {
