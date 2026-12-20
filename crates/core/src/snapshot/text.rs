@@ -22,9 +22,12 @@ fn write_node(node: &AccessibilityNode, depth: usize, out: &mut String) {
 
     let name = non_empty(node.identity.name.as_deref());
     let value = non_empty(node.identity.value.as_deref());
+    let secure = node.presentation.states.iter().any(|s| s == state::SECURE);
     let primary = match (name, value) {
         (Some(name), _) => Some(name),
-        (None, Some(value)) if role_text::value_is_the_readable_text(&node.role) => Some(value),
+        (None, Some(value)) if !secure && role_text::value_is_the_readable_text(&node.role) => {
+            Some(value)
+        }
         _ => None,
     };
     if let Some(primary) = primary {
@@ -33,7 +36,7 @@ fn write_node(node: &AccessibilityNode, depth: usize, out: &mut String) {
     }
     if let Some(value) = value.filter(|value| Some(*value) != primary) {
         out.push_str(" = ");
-        if node.presentation.states.iter().any(|s| s == state::SECURE) {
+        if secure {
             out.push_str("<secure>");
         } else {
             push_quoted(out, value);

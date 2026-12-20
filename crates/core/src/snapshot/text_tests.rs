@@ -72,11 +72,17 @@ fn a_secure_value_is_never_written_out() {
     let mut field = node("textfield", Some("Password"));
     field.identity.value = Some("hunter2".into());
     field.presentation.states = vec!["secure".into()];
-
-    let rendered = render(&field);
-
-    assert_eq!(rendered, "textfield \"Password\" = <secure> [secure]\n");
-    assert!(!rendered.contains("hunter2"));
+    let mut unnamed = node("textfield", None);
+    unnamed.identity.value = Some("hunter2".into());
+    unnamed.presentation.states = vec!["secure".into()];
+    for (node, expected) in [
+        (field, "textfield \"Password\" = <secure> [secure]\n"),
+        (unnamed, "textfield = <secure> [secure]\n"),
+    ] {
+        let rendered = render(&node);
+        assert_eq!(rendered, expected);
+        assert!(!rendered.contains("hunter2"));
+    }
 }
 
 #[test]
