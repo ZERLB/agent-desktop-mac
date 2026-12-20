@@ -221,12 +221,8 @@ struct BindingFixture;
 
 #[zbus::interface(name = "org.a11y.atspi.Action")]
 impl BindingFixture {
-    fn get_key_binding(&self, index: i32) -> String {
-        if index == 0 {
-            "<Primary>b".to_owned()
-        } else {
-            String::new()
-        }
+    fn get_key_binding(&self, _index: i32) -> String {
+        "<Primary>b".to_owned()
     }
 }
 

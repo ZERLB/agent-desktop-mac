@@ -50,9 +50,9 @@ pub fn descriptors(properties: &ElementProperties) -> NodeDescriptor {
 /// only when no accelerator names one.
 fn shortcut_state(properties: &ElementProperties) -> ShortcutState {
     if let Some(accelerator) = non_empty_text(properties.get(TreeProperty::AcceleratorKey)) {
-        return ShortcutState::from_platform_text(
+        return ShortcutState::resolve(
             &accelerator,
-            &accelerator,
+            Some(&accelerator),
             "win",
             |key| keyboard_map::resolve_key(key).is_ok(),
             crate::input::blocked_combo::is_blocked,

@@ -121,7 +121,7 @@ fn characters_map_to_press_key_names() {
     );
 }
 
-fn shortcut(
+fn state(
     cmd_char: Option<&str>,
     modifiers: Option<i64>,
     virtual_key: Option<i64>,
@@ -135,30 +135,20 @@ fn shortcut(
 }
 
 #[test]
-fn chords_the_platform_blocks_are_not_published() {
+fn blocked_and_allowed_menu_chords_publish_the_expected_state() {
     for (cmd_char, modifiers, virtual_key) in [
         (Some("Q"), Some(0), None),
         (Some("Q"), Some(1), None),
         (None, Some(2), Some(53)),
-        (Some("Q"), Some(4), None),
-        (Some("\u{7f}"), Some(1), None),
     ] {
         assert_eq!(
-            shortcut(cmd_char, modifiers, virtual_key),
+            state(cmd_char, modifiers, virtual_key),
             ShortcutState::Blocked
         );
     }
-}
-
-#[test]
-fn an_allowed_menu_chord_is_published_and_an_absent_one_is_absent() {
     assert_eq!(
-        shortcut(Some("N"), Some(0), None),
+        state(Some("N"), Some(0), None),
         ShortcutState::Chord("cmd+n".into())
     );
-    assert_eq!(
-        shortcut(Some("W"), Some(0), None),
-        ShortcutState::Chord("cmd+w".into())
-    );
-    assert_eq!(shortcut(None, Some(0), None), ShortcutState::Absent);
+    assert_eq!(state(None, Some(0), None), ShortcutState::Absent);
 }

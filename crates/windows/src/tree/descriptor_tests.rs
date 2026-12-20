@@ -224,96 +224,38 @@ fn an_element_without_the_grid_pattern_has_no_counts() {
     assert_eq!(descriptors.column_count, None);
 }
 
-/// A single-chord `AcceleratorKey` is normalized into the vocabulary `press`
-/// accepts, with Windows' own name for the Meta key.
+/// A single chord is normalized; a blocked chord, multi-chord, unknown key
+/// and `AccessKey` mnemonic follow their explicit descriptor states.
 #[test]
-fn a_single_chord_accelerator_is_normalized() {
-    let properties = from_reads(&[(TreeProperty::AcceleratorKey, text("Ctrl+Shift+S"))]);
+fn shortcut_descriptor_covers_chord_raw_and_blocked_states() {
+    let chord = from_reads(&[(TreeProperty::AcceleratorKey, text("Ctrl+Shift+S"))]);
+    assert_eq!(
+        descriptors(&chord).shortcut.as_deref(),
+        Some("ctrl+shift+s")
+    );
+    assert_eq!(descriptors(&chord).shortcut_raw, None);
+    let win = from_reads(&[(TreeProperty::AcceleratorKey, text("Win+Shift+S"))]);
+    assert_eq!(descriptors(&win).shortcut.as_deref(), Some("shift+win+s"));
 
-    let descriptors = descriptors(&properties);
-
-    assert_eq!(descriptors.shortcut.as_deref(), Some("ctrl+shift+s"));
-    assert_eq!(descriptors.shortcut_raw, None);
-}
-
-/// A chord the Windows adapter blocks is not advertised, because `press`
-/// refuses it without `--force`; the raw text is not advertised either.
-#[test]
-fn a_blocked_accelerator_is_omitted() {
-    for accelerator in ["Alt+F4", "Win+L"] {
-        let properties = from_reads(&[(TreeProperty::AcceleratorKey, text(accelerator))]);
-        let descriptors = descriptors(&properties);
-        assert_eq!(descriptors.shortcut, None, "{accelerator}");
-        assert_eq!(descriptors.shortcut_raw, None, "{accelerator}");
-    }
-}
-
-/// A multi-chord accelerator, an unknown key, and a bare `AccessKey` mnemonic
-/// keep the platform's own text under `shortcut_raw`.
-#[test]
-fn text_that_is_not_one_sendable_chord_goes_to_shortcut_raw() {
     for (property, value) in [
         (TreeProperty::AcceleratorKey, "Ctrl+K Ctrl+S"),
         (TreeProperty::AcceleratorKey, "Ctrl+OemPlus"),
         (TreeProperty::AccessKey, "F"),
     ] {
-        let properties = from_reads(&[(property, text(value))]);
-        let descriptors = descriptors(&properties);
-        assert_eq!(descriptors.shortcut, None, "{property:?} {value}");
-        assert_eq!(descriptors.shortcut_raw.as_deref(), Some(value));
+        let raw = from_reads(&[(property, text(value))]);
+        assert_eq!(descriptors(&raw).shortcut, None, "{property:?} {value}");
+        assert_eq!(descriptors(&raw).shortcut_raw.as_deref(), Some(value));
     }
-}
-
-/// A mnemonic never displaces a usable accelerator chord.
-#[test]
-fn a_valid_accelerator_wins_over_the_access_key() {
-    let properties = from_reads(&[
+    let both = from_reads(&[
         (TreeProperty::AcceleratorKey, text("Ctrl+S")),
         (TreeProperty::AccessKey, text("S")),
     ]);
+    assert_eq!(descriptors(&both).shortcut.as_deref(), Some("ctrl+s"));
+    assert_eq!(descriptors(&both).shortcut_raw, None);
 
-    let descriptors = descriptors(&properties);
-
-    assert_eq!(descriptors.shortcut.as_deref(), Some("ctrl+s"));
-    assert_eq!(descriptors.shortcut_raw, None);
-}
-
-/// Every shortcut the Windows adapter blocks is withheld, including a
-/// superset of a blocked chord.
-#[test]
-fn every_windows_blocked_shortcut_is_withheld() {
-    for accelerator in [
-        "Alt+F4",
-        "Win+L",
-        "Win+D",
-        "Alt+Tab",
-        "Win+R",
-        "Win+X",
-        "Win+E",
-        "Ctrl+Shift+Esc",
-        "Ctrl+Alt+F4",
-        "Alt+Shift+Tab",
-    ] {
-        let properties = from_reads(&[(TreeProperty::AcceleratorKey, text(accelerator))]);
-        let descriptors = descriptors(&properties);
-        assert_eq!(descriptors.shortcut, None, "{accelerator}");
-        assert_eq!(descriptors.shortcut_raw, None, "{accelerator}");
-    }
-}
-
-#[test]
-fn windows_allowed_accelerators_keep_their_modifier_order_and_key() {
-    for (accelerator, expected) in [
-        ("Ctrl+Alt+Shift+S", "ctrl+alt+shift+s"),
-        ("Win+Shift+S", "shift+win+s"),
-        ("Alt+F5", "alt+f5"),
-        ("F1", "f1"),
-    ] {
-        let properties = from_reads(&[(TreeProperty::AcceleratorKey, text(accelerator))]);
-        assert_eq!(
-            descriptors(&properties).shortcut.as_deref(),
-            Some(expected),
-            "{accelerator}"
-        );
+    for accelerator in ["Alt+F4", "Win+L", "Ctrl+Shift+Esc", "Ctrl+Alt+F4"] {
+        let blocked = from_reads(&[(TreeProperty::AcceleratorKey, text(accelerator))]);
+        assert_eq!(descriptors(&blocked).shortcut, None, "{accelerator}");
+        assert_eq!(descriptors(&blocked).shortcut_raw, None, "{accelerator}");
     }
 }

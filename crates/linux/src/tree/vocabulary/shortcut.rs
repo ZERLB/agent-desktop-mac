@@ -33,9 +33,9 @@ fn normalize(raw: &str) -> ShortcutState {
         None => (text, text),
     };
     let candidate = gtk_accelerator(candidate).unwrap_or_else(|| candidate.to_owned());
-    ShortcutState::from_platform_text(
+    ShortcutState::resolve(
         &candidate,
-        raw_fallback,
+        Some(raw_fallback),
         "super",
         |key| crate::input::keyboard::key_names::keysym_for_key(key).is_ok(),
         crate::input::blocked_combo::is_blocked,

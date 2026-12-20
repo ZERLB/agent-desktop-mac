@@ -334,17 +334,13 @@ pub(in crate::tree) async fn read_key_binding(
     match deserialize::<String>(reply) {
         Ok(text) if !text.trim().is_empty() => Ok(Field::Present(text)),
         Ok(_) => Ok(Field::Absent),
-        Err(error) if method_absent(&error) => Ok(Field::Absent),
+        Err(zbus::Error::MethodError(name, _, _))
+            if name.as_str() == UNKNOWN_METHOD || name.as_str() == UNKNOWN_INTERFACE =>
+        {
+            Ok(Field::Absent)
+        }
         Err(error) => field::<String>(Err(error), liveness),
     }
-}
-
-fn method_absent(error: &zbus::Error) -> bool {
-    matches!(
-        error,
-        zbus::Error::MethodError(name, _, _)
-            if name.as_str() == UNKNOWN_METHOD || name.as_str() == UNKNOWN_INTERFACE
-    )
 }
 
 /// The one decoder of an `Accessible.GetInterfaces` reply.

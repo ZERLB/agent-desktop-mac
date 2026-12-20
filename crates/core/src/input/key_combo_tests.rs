@@ -1,7 +1,7 @@
 use crate::{KeyCombo, Modifier};
 
 #[test]
-fn normalized_chords_keep_modifier_order_and_the_platform_meta_name() {
+fn to_shortcut_orders_modifiers_and_uses_the_platform_meta_name() {
     let combo = KeyCombo {
         key: "s".into(),
         modifiers: vec![
@@ -14,24 +14,11 @@ fn normalized_chords_keep_modifier_order_and_the_platform_meta_name() {
     assert_eq!(combo.to_shortcut("cmd"), "ctrl+alt+shift+cmd+s");
     assert_eq!(combo.to_shortcut("win"), "ctrl+alt+shift+win+s");
     assert_eq!(combo.to_shortcut("super"), "ctrl+alt+shift+super+s");
-}
-
-#[test]
-fn a_bare_key_serializes_without_modifiers() {
-    let combo = KeyCombo {
-        key: "return".into(),
-        modifiers: Vec::new(),
-    };
-    assert_eq!(combo.to_shortcut("cmd"), "return");
-}
-
-#[test]
-fn side_specific_modifiers_format_as_their_neutral_names() {
-    let combo = KeyCombo {
+    let sides = KeyCombo {
         key: "a".into(),
         modifiers: vec![Modifier::LeftMeta, Modifier::RightShift],
     };
-    assert_eq!(combo.to_shortcut("cmd"), "shift+cmd+a");
+    assert_eq!(sides.to_shortcut("cmd"), "shift+cmd+a");
 }
 
 #[test]

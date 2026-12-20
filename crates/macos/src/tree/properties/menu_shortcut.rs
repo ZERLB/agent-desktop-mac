@@ -94,8 +94,9 @@ impl MenuShortcut {
         let Some(chord) = self.chord() else {
             return ShortcutState::Absent;
         };
-        ShortcutState::from_press_chord(
+        ShortcutState::resolve(
             &chord,
+            None,
             "cmd",
             |key| crate::input::keyboard::keyboard_map::key_name_to_code(key).is_ok(),
             crate::input::blocked_combo::is_blocked,
