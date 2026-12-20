@@ -277,3 +277,43 @@ fn a_valid_accelerator_wins_over_the_access_key() {
     assert_eq!(descriptors.shortcut.as_deref(), Some("ctrl+s"));
     assert_eq!(descriptors.shortcut_raw, None);
 }
+
+/// Every shortcut the Windows adapter blocks is withheld, including a
+/// superset of a blocked chord.
+#[test]
+fn every_windows_blocked_shortcut_is_withheld() {
+    for accelerator in [
+        "Alt+F4",
+        "Win+L",
+        "Win+D",
+        "Alt+Tab",
+        "Win+R",
+        "Win+X",
+        "Win+E",
+        "Ctrl+Shift+Esc",
+        "Ctrl+Alt+F4",
+        "Alt+Shift+Tab",
+    ] {
+        let properties = from_reads(&[(TreeProperty::AcceleratorKey, text(accelerator))]);
+        let descriptors = descriptors(&properties);
+        assert_eq!(descriptors.shortcut, None, "{accelerator}");
+        assert_eq!(descriptors.shortcut_raw, None, "{accelerator}");
+    }
+}
+
+#[test]
+fn windows_allowed_accelerators_keep_their_modifier_order_and_key() {
+    for (accelerator, expected) in [
+        ("Ctrl+Alt+Shift+S", "ctrl+alt+shift+s"),
+        ("Win+Shift+S", "shift+win+s"),
+        ("Alt+F5", "alt+f5"),
+        ("F1", "f1"),
+    ] {
+        let properties = from_reads(&[(TreeProperty::AcceleratorKey, text(accelerator))]);
+        assert_eq!(
+            descriptors(&properties).shortcut.as_deref(),
+            Some(expected),
+            "{accelerator}"
+        );
+    }
+}

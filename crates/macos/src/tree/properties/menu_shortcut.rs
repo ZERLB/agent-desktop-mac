@@ -5,7 +5,7 @@
 //! `AXMenuItemModifiers` mask from HIServices `AXAttributeConstants.h`: zero
 //! means Command alone, and bit 3 means no Command at all.
 
-use agent_desktop_core::Deadline;
+use agent_desktop_core::{Deadline, ShortcutState};
 
 pub(crate) const MODIFIER_SHIFT: u32 = 1 << 0;
 pub(crate) const MODIFIER_OPTION: u32 = 1 << 1;
@@ -88,12 +88,18 @@ impl MenuShortcut {
         Some(parts.join("+"))
     }
 
-    /// The chord a snapshot publishes: the chord when the platform permits it.
-    /// A blocked chord is omitted, because `press` refuses it without `--force`.
-    pub(crate) fn shortcut(&self) -> Option<String> {
-        let chord = self.chord()?;
-        let combo = agent_desktop_core::KeyCombo::parse(&chord).ok()?;
-        (!crate::input::blocked_combo::is_blocked(&combo)).then_some(chord)
+    /// The shortcut state a snapshot publishes. A blocked chord ends in
+    /// `Blocked`, because `press` refuses it without `--force`.
+    pub(crate) fn shortcut(&self) -> ShortcutState {
+        let Some(chord) = self.chord() else {
+            return ShortcutState::Absent;
+        };
+        ShortcutState::from_press_chord(
+            &chord,
+            "cmd",
+            |key| crate::input::keyboard::keyboard_map::key_name_to_code(key).is_ok(),
+            crate::input::blocked_combo::is_blocked,
+        )
     }
 }
 

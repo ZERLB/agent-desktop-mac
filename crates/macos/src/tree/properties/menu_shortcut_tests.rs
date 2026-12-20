@@ -125,7 +125,7 @@ fn shortcut(
     cmd_char: Option<&str>,
     modifiers: Option<i64>,
     virtual_key: Option<i64>,
-) -> Option<String> {
+) -> ShortcutState {
     MenuShortcut {
         cmd_char: cmd_char.map(str::to_owned),
         modifiers,
@@ -136,11 +136,29 @@ fn shortcut(
 
 #[test]
 fn chords_the_platform_blocks_are_not_published() {
-    assert_eq!(shortcut(Some("Q"), Some(0), None), None);
-    assert_eq!(shortcut(Some("Q"), Some(1), None), None);
-    assert_eq!(shortcut(None, Some(2), Some(53)), None);
-    assert_eq!(shortcut(Some("Q"), Some(4), None), None);
-    assert_eq!(shortcut(Some("\u{7f}"), Some(1), None), None);
-    assert_eq!(shortcut(Some("N"), Some(0), None).as_deref(), Some("cmd+n"));
-    assert_eq!(shortcut(Some("W"), Some(0), None).as_deref(), Some("cmd+w"));
+    for (cmd_char, modifiers, virtual_key) in [
+        (Some("Q"), Some(0), None),
+        (Some("Q"), Some(1), None),
+        (None, Some(2), Some(53)),
+        (Some("Q"), Some(4), None),
+        (Some("\u{7f}"), Some(1), None),
+    ] {
+        assert_eq!(
+            shortcut(cmd_char, modifiers, virtual_key),
+            ShortcutState::Blocked
+        );
+    }
+}
+
+#[test]
+fn an_allowed_menu_chord_is_published_and_an_absent_one_is_absent() {
+    assert_eq!(
+        shortcut(Some("N"), Some(0), None),
+        ShortcutState::Chord("cmd+n".into())
+    );
+    assert_eq!(
+        shortcut(Some("W"), Some(0), None),
+        ShortcutState::Chord("cmd+w".into())
+    );
+    assert_eq!(shortcut(None, Some(0), None), ShortcutState::Absent);
 }

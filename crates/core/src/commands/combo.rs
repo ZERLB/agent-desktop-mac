@@ -20,11 +20,3 @@ pub fn ensure_combo_allowed(
     }
     Ok(())
 }
-
-pub fn parse_combo_normalized(raw: &str) -> Result<KeyCombo, AppError> {
-    KeyCombo::parse_normalized(raw)
-}
-
-#[cfg(test)]
-#[path = "combo_tests.rs"]
-mod tests;

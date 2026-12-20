@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{AppError, Modifier};
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct KeyCombo {
     pub key: String,
     pub modifiers: Vec<Modifier>,
