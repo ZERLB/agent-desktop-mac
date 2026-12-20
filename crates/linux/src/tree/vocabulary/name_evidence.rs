@@ -121,13 +121,17 @@ pub(crate) fn descriptors(
     role_name: &Field<String>,
     placeholder: &PlaceholderRead,
     attributes: &AttributeRead,
+    key_binding: &Field<String>,
     in_web_document: bool,
 ) -> NodeDescriptor {
+    let shortcut = super::shortcut::descriptors(attributes, key_binding);
     NodeDescriptor {
         subrole: subrole(role, role_name, attributes),
         role_description: non_blank(attributes, "roledescription").map(str::to_owned),
         placeholder: placeholder.text().map(str::to_owned),
         dom_classes: classes(attributes, in_web_document),
+        shortcut: shortcut.shortcut,
+        shortcut_raw: shortcut.shortcut_raw,
         ..Default::default()
     }
 }

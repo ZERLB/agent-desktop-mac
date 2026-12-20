@@ -1,5 +1,9 @@
-use super::{parse_combo, parse_combo_normalized};
-use crate::Modifier;
+use super::parse_combo_normalized;
+use crate::{KeyCombo, Modifier};
+
+fn parse_combo(raw: &str) -> Result<KeyCombo, crate::AppError> {
+    KeyCombo::parse(raw)
+}
 
 #[test]
 fn parse_combo_single_modifier_and_key() {

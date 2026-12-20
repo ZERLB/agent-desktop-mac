@@ -41,6 +41,7 @@ fn describe_with_description(
         &Field::Present(role_name.to_owned()),
         &placeholder,
         attrs,
+        &Field::Absent,
         in_web_document,
     )
 }
@@ -109,4 +110,21 @@ fn author_role_description_and_placeholder_are_optional() {
         "Hint",
     );
     assert_eq!(gtk.placeholder, None);
+}
+
+#[test]
+fn a_published_shortcut_reaches_the_descriptor_group() {
+    let attrs = attributes(&[("keyshortcuts", "Ctrl+S")]);
+    let described = describe(PUSH_BUTTON, "push button", &attrs, false);
+    assert_eq!(described.shortcut.as_deref(), Some("ctrl+s"));
+    assert_eq!(described.shortcut_raw, None);
+
+    let raw = describe(
+        PUSH_BUTTON,
+        "push button",
+        &attributes(&[("keyshortcuts", "Ctrl+K Ctrl+S")]),
+        false,
+    );
+    assert_eq!(raw.shortcut, None);
+    assert_eq!(raw.shortcut_raw.as_deref(), Some("Ctrl+K Ctrl+S"));
 }

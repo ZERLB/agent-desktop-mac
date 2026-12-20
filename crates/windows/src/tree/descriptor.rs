@@ -1,16 +1,17 @@
-use agent_desktop_core::NodeDescriptor;
+use agent_desktop_core::{NodeDescriptor, ShortcutFields, shortcut_from_text};
 
 use super::properties::ElementProperties;
 use super::properties::property_ids::TreeProperty;
+use crate::input::keyboard::keyboard_map;
 
 /// Produces the descriptor group from the read set.
 ///
 /// Every slot is a positive claim: a failed or gated source read contributes
 /// nothing, per the tri-state rule.
-/// All four sources are `Known`-only emissions resolved by the same walk batch,
+/// Every source is a `Known`-only emission resolved by the same walk batch,
 /// so nothing here costs a round trip.
 ///
-/// Sources, each confirmed by the A16 probe family:
+/// Sources, with the A16 probe family's confirmation where one exists:
 /// - `role_description` ← `LocalizedControlType` (A16-5: populated on every
 ///   control type across all three stacks, zero failed reads; the content is
 ///   the provider's display vocabulary, so it is not target text and never
@@ -22,19 +23,47 @@ use super::properties::property_ids::TreeProperty;
 ///   so it is not target text either.
 /// - `placeholder` ← `HelpText`, but only where `HelpText` is not already the
 ///   description (the richer `FullDescription` wins the description slot).
+/// - `shortcut` ← `AcceleratorKey`, normalized when it is one chord; an
+///   accelerator that names no single sendable chord and a bare `AccessKey`
+///   mnemonic go to `shortcut_raw`.
 /// - `dom_classes` has no source on the pinned stack (A16-6 measured
 ///   `AriaProperties` carrying no `class` token, and `HtmlClass` does not exist
 ///   in `uiautomation` 0.25.0), so it stays empty - the schema is settled for
 ///   whichever platform first produces it, and this one does not yet.
 pub fn descriptors(properties: &ElementProperties) -> NodeDescriptor {
+    let shortcut = shortcut_of(properties);
     NodeDescriptor {
         subrole: non_empty_text(properties.get(TreeProperty::AriaRole)),
         role_description: non_empty_text(properties.get(TreeProperty::LocalizedControlType)),
         placeholder: placeholder_of(properties),
         dom_classes: Vec::new(),
-        shortcut: None,
+        shortcut: shortcut.shortcut,
+        shortcut_raw: shortcut.shortcut_raw,
         row_count: properties.gated_index(TreeProperty::GridRowCount),
         column_count: properties.gated_index(TreeProperty::GridColumnCount),
+    }
+}
+
+/// The shortcut a control publishes. `AcceleratorKey` is the chord; a value
+/// that names no single chord the platform can send goes to `shortcut_raw`.
+/// An `AccessKey` is a mnemonic rather than a chord, so it is reported raw
+/// only when no accelerator names one.
+fn shortcut_of(properties: &ElementProperties) -> ShortcutFields {
+    if let Some(accelerator) = non_empty_text(properties.get(TreeProperty::AcceleratorKey)) {
+        return shortcut_from_text(
+            &accelerator,
+            &accelerator,
+            "win",
+            |key| keyboard_map::resolve_key(key).is_ok(),
+            crate::input::blocked_combo::is_blocked,
+        );
+    }
+    match non_empty_text(properties.get(TreeProperty::AccessKey)) {
+        Some(access) => ShortcutFields {
+            shortcut: None,
+            shortcut_raw: Some(access.trim().to_owned()),
+        },
+        None => ShortcutFields::default(),
     }
 }
 

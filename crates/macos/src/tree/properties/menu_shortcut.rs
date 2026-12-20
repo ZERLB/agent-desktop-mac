@@ -87,6 +87,14 @@ impl MenuShortcut {
         parts.push(&key);
         Some(parts.join("+"))
     }
+
+    /// The chord a snapshot publishes: the chord when the platform permits it.
+    /// A blocked chord is omitted, because `press` refuses it without `--force`.
+    pub(crate) fn shortcut(&self) -> Option<String> {
+        let chord = self.chord()?;
+        let combo = agent_desktop_core::KeyCombo::parse(&chord).ok()?;
+        (!crate::input::blocked_combo::is_blocked(&combo)).then_some(chord)
+    }
 }
 
 /// The mask when it holds only the four documented bits.
