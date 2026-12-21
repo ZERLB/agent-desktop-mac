@@ -220,8 +220,9 @@ def ventana(b, win):
 
 
 def cerrar_ventana(b, app, win):
-    """Cierra una ventana con su propio botón de cerrar. cmd+w no sirve: la tecla va al proceso y
-    cierra la ventana activa de la app, que puede ser otra (una de la persona)."""
+    """Cierra una ventana con su propio botón de cerrar, que funciona aunque esté minimizada (ahí
+    `press --window-id` se niega). `press --app` con cmd+w, sin `--window-id`, puede cerrar otra
+    ventana de la app, incluso una de la persona."""
     cerrar, d = b.ref("--app", app, "--window-id", win, "--role", "button", "--name", "Close")
     d = b.ad("click", cerrar) if cerrar else d
     time.sleep(0.5)
