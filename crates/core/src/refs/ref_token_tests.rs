@@ -68,3 +68,23 @@ fn a_ref_prefixed_twice_is_named_as_a_ref_with_the_same_suggestion() {
             .is_some_and(|s| s.contains("already holds"))
     );
 }
+
+#[test]
+fn an_empty_ref_names_the_unset_variable_not_the_ref_syntax() {
+    for empty in ["", " ", "\t"] {
+        let error = resolve_ref_target(empty).unwrap_err();
+        assert_eq!(error.code(), "INVALID_ARGS");
+        assert!(
+            error
+                .suggestion()
+                .is_some_and(|s| s.contains("The ref is empty")),
+            "{empty:?}: suggestion must say the ref was empty"
+        );
+    }
+    assert!(
+        resolve_ref_target("@e5")
+            .unwrap_err()
+            .suggestion()
+            .is_some_and(|s| !s.contains("The ref is empty"))
+    );
+}
