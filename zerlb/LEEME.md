@@ -160,7 +160,9 @@ python3 -I zerlb/banco/bateria.py --bin target/release/agent-desktop --salida re
 
 Para cerrar la ventana del agente: `press --window-id W cmd+w`, que le pasa el teclado a esa ventana sólo para el comando, o su propio botón, `find --app App --window-id W --role button --name Close --first` y `click`, que funciona aunque esté minimizada. `press --app App cmd+w` sin `--window-id` puede cerrar otra ventana de la app, incluso una de la persona: así se cerró una en la primera versión de esta batería.
 
-Resultado del 21-dic-2026 (macOS 26 en español, sin el permiso de Grabación de pantalla): con esta copia, 58 de 58. Con la versión anterior, 4 fallas en los 41 pasos que alcanzó a correr: no encontraba las ventanas de TextEdit ni de Finder por su título (y se saltó el resto de TextEdit) y no explicaba la opción mal escrita ni la referencia vacía.
+Las apps que no estaban abiertas se abren con `launch` (sin `--activate`), que las deja atrás: `open -g` no basta, porque la Calculadora se pone al frente sola al arrancar.
+
+Resultado del 21-dic-2026 (macOS 26 en español, sin el permiso de Grabación de pantalla): con esta copia, 59 de 59, también con lo instalado. Con la versión anterior, 4 fallas en los 41 pasos que alcanzó a correr: no encontraba las ventanas de TextEdit ni de Finder por su título (y se saltó el resto de TextEdit) y no explicaba la opción mal escrita ni la referencia vacía.
 
 ## Licencia
 

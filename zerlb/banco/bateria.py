@@ -75,6 +75,15 @@ class Bateria:
         if not corria:
             self.abiertas.append(app)
 
+    def lanzar(self, app):
+        """Abre la app con `launch`, sin --activate, que la deja atrás. `open -g` no basta: la
+        Calculadora se pone al frente sola al arrancar (21-dic-2026, macOS 26)."""
+        corria = subprocess.run(["pgrep", "-x", app_proceso(app)], capture_output=True).returncode == 0
+        d = self.ad("launch", app, espera=40)
+        if not corria:
+            self.abiertas.append(app)
+        return d
+
     def cerrar_todo(self):
         for app in self.abiertas:
             self.ad("close-app", app, espera=20)
@@ -112,7 +121,8 @@ def generales(b):
 
 
 def calculadora(b):
-    b.abrir("-a", "Calculator", app=CALC)
+    d = b.lanzar(CALC)
+    b.paso("Calculadora: launch la abre", d.get("ok"), d)
     d = b.ad("wait", "--window", CALC, "--app", CALC, "--timeout", "8000")
     if not b.paso("Calculadora: ventana lista", d.get("ok"), d):
         return
