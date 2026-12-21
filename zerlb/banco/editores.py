@@ -28,9 +28,9 @@ def ad(*args):
 
 
 def frente():
-    return subprocess.run(
-        ["osascript", "-e", 'tell application "System Events" to get name of first application process whose frontmost is true'],
-        capture_output=True, text=True).stdout.strip()
+    asn = subprocess.run(["lsappinfo", "front"], capture_output=True, text=True).stdout.strip()
+    info = subprocess.run(["lsappinfo", "info", "-only", "name", asn], capture_output=True, text=True).stdout
+    return info.split("=", 1)[-1].strip().strip('"')
 
 
 def ventana():

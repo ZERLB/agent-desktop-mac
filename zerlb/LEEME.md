@@ -26,8 +26,12 @@ Cada arreglo salió de una prueba real en una Mac con macOS 26 en español, y ti
 | Búsquedas con acentos | `find --name "Sin título"` no encontraba el título de TextEdit (macOS lo entrega con el acento separado), y «Bateria» no encontraba «Batería» | Las búsquedas comparan sin acentos y aceptan las dos formas de escribirlos |
 | `scroll` en una página web | En Edge, Chrome y Electron respondía `ACTION_NOT_SUPPORTED` («Scroll is not available») con cualquier elemento de la página: sólo el contenedor anuncia el desplazamiento, no recibe ref y en Chromium no tiene barras ni acciones | Un elemento que se puede traer a la vista desplaza su contenedor: por las barras si las tiene y, si no, con una flecha por unidad enviada al proceso de la app, sólo si su ventana es la activa de esa app (si no, no manda nada y sugiere `scroll-to`) |
 | Choque de ventanas de la misma app | Con `--app` y sin `--window-id`, el agente tomaba la ventana enfocada: si la persona ponía otra ventana de la misma app al frente, el agente se pasaba a la suya; con varias ventanas y ninguna enfocada respondía `AMBIGUOUS_TARGET` | Ventana fija: `snapshot`, `find` y `screenshot` siguen en la ventana del último snapshot de ese agente mientras exista; el snapshot lo avisa en `data.window_affinity` |
+| Títulos de ventana sin el permiso de Grabación de pantalla | Sin ese permiso, macOS no da el título de las ventanas y `list-windows` las llamaba a todas como la app («Finder», «TextEdit»): `wait --window documento` nunca encontraba la ventana y el agente no sabía cuál era la suya | Si macOS omite el título, se toma el de accesibilidad de cada ventana, que no pide ese permiso: `list-windows`, `snapshot` y `wait --window` ya ven «documento.txt» o el nombre de la carpeta, igual de rápido |
+| Chrome o Edge recién abiertos en segundo plano | Con un perfil nuevo, `snapshot` daba sólo el marco y las pestañas (13 a 16 elementos) y nunca la página, porque la barra de pestañas contaba como prueba de que la app ya mostraba su contenido y no se le pedía encender su accesibilidad | La parte desplazable de la barra de pestañas ya no cuenta como contenido: Chrome o Edge encienden su accesibilidad y la página aparece entera en unos 3 s, sin pasar al frente |
+| Opción mal escrita | `find --rol button` o `mouse-wheel --direction` respondían sólo «unexpected argument» y el agente volvía a adivinar | El error lista las opciones que sí lleva ese comando, con sus valores: «`find` takes: --app <APP>, --role <ROLE>…» |
+| Referencia vacía | `click "$REF"` con la variable vacía (porque el `find` o el `jq` que la llenaba no encontró nada) recibía una explicación de cómo se escribe una referencia | El error dice que la variable quedó vacía y que hay que revisar el paso que la llenaba |
 
-Archivos cambiados respecto del original: `crates/macos/src/notifications/{nc_session.rs,actions.rs,mod.rs,scan.rs,custom_actions.rs}`, `crates/macos/src/system/window/window_postcondition.rs`, `crates/macos/src/system/launch_bridge.m` (con su prueba `tests/native/launch_display_name_test.m`), `crates/macos/src/tree/{web_content.rs,mod.rs,adapter.rs}`, `crates/macos/src/tree/properties/action_list.rs`, `crates/macos/src/actions/select/select_menu.rs`, `crates/macos/src/actions/chain/chain_value_write.rs`, `crates/macos/src/actions/{type_text.rs,physical_keyboard.rs}`, `crates/macos/src/input/keyboard/{keyboard_event.rs,mod.rs}`, `crates/core/src/tree/{search_text.rs,search_text_tests.rs}`, `crates/core/src/refs/{ref_token.rs,ref_token_tests.rs}`, `crates/core/src/actions/post_action.rs`, `skills/agent-desktop/SKILL.md`, `skills/agent-desktop-macos/SKILL.md` y `README.md`. El aviso de cambios que pide la licencia Apache-2.0 es esta lista y el historial de Git.
+Archivos cambiados respecto del original: `crates/macos/src/notifications/{nc_session.rs,actions.rs,mod.rs,scan.rs,custom_actions.rs}`, `crates/macos/src/system/window/window_postcondition.rs`, `crates/macos/src/system/launch_bridge.m` (con su prueba `tests/native/launch_display_name_test.m`), `crates/macos/src/tree/{web_content.rs,mod.rs,adapter.rs}`, `crates/macos/src/tree/properties/action_list.rs`, `crates/macos/src/actions/select/select_menu.rs`, `crates/macos/src/actions/chain/chain_value_write.rs`, `crates/macos/src/actions/{type_text.rs,physical_keyboard.rs}`, `crates/macos/src/input/keyboard/{keyboard_event.rs,mod.rs}`, `crates/core/src/tree/{search_text.rs,search_text_tests.rs}`, `crates/core/src/refs/{ref_token.rs,ref_token_tests.rs}`, `crates/macos/src/system/window/{window_ax_state.rs,cg_window.rs,window_inventory.rs,window_resolve.rs}` (con sus pruebas), `crates/macos/src/tree/{renderer_evidence.rs,query/traversal.rs}`, `src/diagnostic/mod.rs`, `src/main.rs`, `crates/core/src/actions/post_action.rs`, `skills/agent-desktop/SKILL.md`, `skills/agent-desktop-macos/SKILL.md` y `README.md`. El aviso de cambios que pide la licencia Apache-2.0 es esta lista y el historial de Git.
 
 ## Banco de pruebas web
 
@@ -56,6 +60,10 @@ python3 -I zerlb/banco/controles.py "Google Chrome for Testing" --bin target/rel
 ```
 
 Resultado del 20-nov-2026 en Chrome for Testing, con la ventana atrás: la versión anterior, 1 de 3 (`select` daba `TIMEOUT` a los 5 s y `set-value` no movía el deslizador); con esta copia, 3 de 3.
+
+Un Chrome for Testing con un perfil nuevo pide la clave del llavero («Chromium Safe Storage») en la pantalla de la persona; para que no la pida, ábrelo con `--use-mock-keychain --password-store=basic`. Con la ventana atrás, para ir a otra dirección sin pasarlo al frente: `focus` en la barra de direcciones, `set-value` y `press --app "Google Chrome for Testing" return`.
+
+Resultado del 21-dic-2026, con Chrome for Testing y Microsoft Edge recién abiertos con perfil nuevo y en segundo plano: antes de esta copia, 13 a 16 elementos (sólo marco y pestañas) y el recorrido no podía empezar; con esta copia, la página completa en unos 3 s y `recorrido.py` 12 de 12 en los dos, con el puntero quieto y la misma app al frente. `editores.py` 3 de 3 y `controles.py` 3 de 3.
 
 **Probar sin quitarle la pantalla a la persona.** Dos sondas en Swift ayudan cuando alguien está usando el Mac durante las pruebas:
 
@@ -141,6 +149,18 @@ Consulta `vercel-labs/agent-desktop` y dice cuántos commits nuevos tiene el ori
 ```sh
 python3 zerlb/banco/apps.py lista-de-apps.txt resultados.jsonl
 ```
+
+## Batería con apps reales
+
+`zerlb/banco/bateria.py` prueba casi todos los comandos con apps del sistema abiertas en segundo plano: Calculadora (clics por identificador, teclas por app, `get`, `is`, `wait --text`, menús), TextEdit con un documento propio (escribir con ñ, acentos y emoji, `set-value`, `clear`, `snapshot --diff`, lotes, y mover, cambiar el tamaño, minimizar y cerrar su ventana), Finder con una carpeta temporal, sesiones, trazas y los errores que más reciben los agentes. Cada paso comprueba lo que la app muestra después, no sólo el «ok», y que la app al frente siga siendo la misma. Cierra lo que abrió y borra su carpeta; el portapapeles sólo se prueba con `--portapapeles` y se devuelve al final.
+
+```sh
+python3 -I zerlb/banco/bateria.py --bin target/release/agent-desktop --salida resultados.jsonl
+```
+
+Para cerrar la ventana del agente no sirve `press --app App cmd+w`: la tecla va a la app y cierra su ventana activa, que puede ser una de la persona. Se cierra con su propio botón: `find --app App --window-id W --role button --name Close --first` y `click` (funciona aunque esté minimizada).
+
+Resultado del 21-dic-2026 (macOS 26 en español, sin el permiso de Grabación de pantalla): con esta copia, 58 de 58. Con la versión anterior, 4 fallas en los 41 pasos que alcanzó a correr: no encontraba las ventanas de TextEdit ni de Finder por su título (y se saltó el resto de TextEdit) y no explicaba la opción mal escrita ni la referencia vacía.
 
 ## Licencia
 
