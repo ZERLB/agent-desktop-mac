@@ -63,7 +63,7 @@ Resultado del 20-nov-2026 en Chrome for Testing, con la ventana atrás: la versi
 
 Un Chrome for Testing con un perfil nuevo pide la clave del llavero («Chromium Safe Storage») en la pantalla de la persona; para que no la pida, ábrelo con `--use-mock-keychain --password-store=basic`. Con la ventana atrás, para ir a otra dirección sin pasarlo al frente: `focus` en la barra de direcciones, `set-value` y `press --app "Google Chrome for Testing" return`.
 
-Resultado del 21-dic-2026, con Chrome for Testing y Microsoft Edge recién abiertos con perfil nuevo y en segundo plano: antes de esta copia, 13 a 16 elementos (sólo marco y pestañas) y el recorrido no podía empezar; con esta copia, la página completa en unos 3 s y `recorrido.py` 12 de 12 en los dos, con el puntero quieto y la misma app al frente. `editores.py` 3 de 3 y `controles.py` 3 de 3.
+Resultado del 21-dic-2026, con Chrome for Testing y Microsoft Edge recién abiertos con perfil nuevo y en segundo plano: antes de esta copia, 13 a 16 elementos (sólo marco y pestañas) y el recorrido no podía empezar; con esta copia, la página completa en unos 3 s y `recorrido.py` 12 de 12 en los dos, con el puntero quieto y la misma app al frente. En Chrome for Testing, además, `controles.py` 3 de 3 con la ventana atrás y `editores.py` 3 de 3 (esa vez con Chrome al frente).
 
 **Probar sin quitarle la pantalla a la persona.** Dos sondas en Swift ayudan cuando alguien está usando el Mac durante las pruebas:
 
