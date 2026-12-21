@@ -51,7 +51,7 @@ fn is_local_ref(ref_id: &str) -> bool {
 
 const REF_SUGGESTION: &str = "Use the snapshot-qualified ref that snapshot prints, for example @s8f3k2p9:e1. A bare @eN ref is not accepted. Pass ref_id as printed: it already holds the snapshot id. In zsh write \"@${SID}:e1\", because an unbraced @$SID:e1 reads :e as a modifier.";
 
-const EMPTY_REF_SUGGESTION: &str = "The ref is empty: the variable meant to hold it was unset or empty, usually because the find, snapshot or jq step that fills it matched nothing or failed. Check that step printed a ref_id such as @s8f3k2p9:e1 before acting, and run find or snapshot again if it did not.";
+const EMPTY_REF_SUGGESTION: &str = "The ref is empty: the variable meant to hold it was unset or empty, usually because the find, snapshot, or jq step that fills it matched nothing or failed. Check that step printed a ref_id such as @s8f3k2p9:e1 before acting, and run find or snapshot again if it did not.";
 
 const TEXT_REF_SUGGESTION: &str = "This is not a ref. A ref comes from snapshot or find and starts with @, for example @s8f3k2p9:e1. To act on an element by its name, find it first, for example find --app <app> --name \"Save\" --first, and pass the ref_id it prints.";
 
