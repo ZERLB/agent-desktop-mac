@@ -198,3 +198,15 @@ fn an_unavailable_pid_event_ends_the_ladder_with_its_error() {
     );
     assert_eq!(landed.unwrap_err().code, ErrorCode::ActionNotSupported);
 }
+
+#[test]
+fn a_covered_point_names_the_ref_click_that_works_while_covered() {
+    let error = Refusal::CoveredByOtherProcess {
+        pid: 20,
+        window_number: 2,
+    }
+    .into_error("w-1");
+    let suggestion = error.suggestion.unwrap();
+    assert!(suggestion.contains("'click' on a ref"), "{suggestion}");
+    assert_eq!(error.details.unwrap()["covering_window"], "w-2");
+}

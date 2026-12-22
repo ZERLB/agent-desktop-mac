@@ -239,3 +239,31 @@ fn text_wait_persists_a_partial_match_after_the_inherited_deadline() {
     let entry = RefStore::new().unwrap().load_ref(ref_id).unwrap();
     assert_eq!(entry.identity.name.as_deref(), Some("ready one"));
 }
+
+text_tree_adapter!(WideWindowAdapter, {
+    let mut buttons: Vec<_> = (0..6_000)
+        .map(|index| ready_button(&format!("Row {index}")))
+        .collect();
+    buttons.push(ready_button("Finished"));
+    doc_window(buttons)
+});
+
+/// The text is on screen, so a window with more refs than one ref map holds is
+/// a match. The reported ref still resolves, because it is the one that is kept.
+#[test]
+fn a_text_match_in_a_window_too_wide_for_one_ref_map_keeps_its_own_ref() {
+    let _home = crate::refs::refs_test_support::HomeGuard::new();
+    let result = execute(
+        text_wait_args("Finished", None, 60_000),
+        &WideWindowAdapter,
+        &CommandContext::default(),
+    )
+    .unwrap();
+
+    assert_eq!(result["found"], true);
+    let store = RefStore::new().unwrap();
+    let kept = store.load_ref(result["ref"].as_str().unwrap()).unwrap();
+    assert_eq!(kept.identity.name.as_deref(), Some("Finished"));
+    let refmap = store.load(result["snapshot_id"].as_str()).unwrap();
+    assert_eq!(refmap.len(), 1);
+}

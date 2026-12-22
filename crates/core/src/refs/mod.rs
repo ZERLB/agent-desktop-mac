@@ -96,6 +96,11 @@ impl RefMap {
         self.inner.is_empty()
     }
 
+    /// Drops every ref but `kept`, which keeps its id.
+    pub(crate) fn retain_only(&mut self, kept: Option<&str>) {
+        self.inner.retain(|ref_id, _| Some(ref_id.as_str()) == kept);
+    }
+
     pub(crate) fn retained_object_tokens(&self) -> impl Iterator<Item = &str> {
         self.inner
             .values()

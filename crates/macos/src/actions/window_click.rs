@@ -168,6 +168,9 @@ impl Refusal {
                         "covering_pid": pid,
                         "covering_window": format!("w-{window_number}"),
                     }))
+                    .with_suggestion(
+                        "This click can only be posted to an uncovered point. Use 'click' on a ref of the element, which works while the window is covered, or choose a point that is not covered",
+                    )
             }
             Self::LowerSibling { window_number } => AdapterError::new(
                 ErrorCode::ActionNotSupported,

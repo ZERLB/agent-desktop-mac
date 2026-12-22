@@ -15,7 +15,7 @@ const DEADLINE_SUGGESTION: &str =
 
 const TRANSIENT_READ_SUGGESTION: &str = "Run the command again. The element could not be read while it was changing. If it keeps failing, narrow the query with --role or --name.";
 
-const NARROW_THE_QUERY_SUGGESTION: &str = "More time will not help. Narrow the query with --role or --name, or run snapshot, which returns the readable part of the tree with complete:false.";
+const NARROW_THE_QUERY_SUGGESTION: &str = "More time will not help. Search a smaller region with --root @ref from snapshot --skeleton, narrow the query with --role or --name, or run snapshot, which returns the readable part of the tree with complete:false.";
 
 /// Whether running the same command again can change the answer.
 #[derive(Clone, Copy, PartialEq, Eq)]

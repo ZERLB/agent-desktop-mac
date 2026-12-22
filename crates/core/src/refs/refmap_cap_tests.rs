@@ -26,6 +26,7 @@ fn tree_too_large_names_size_cap_depth_and_a_safe_narrower_retry() {
         suggestion.contains("depth 7")
             && suggestion.contains("--skeleton")
             && suggestion.contains("--root")
+            && suggestion.contains("find --role")
     );
     let details = error.details.as_ref().unwrap();
     assert_eq!(details["kind"], "refmap_too_large");

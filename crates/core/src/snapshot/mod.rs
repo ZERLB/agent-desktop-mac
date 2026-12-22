@@ -32,6 +32,24 @@ impl SnapshotResult {
         store.save_new_snapshot_with_baseline(&self.refmap, baseline, !self.complete)
     }
 
+    /// Saves every ref, or only `kept` when all of them do not fit one ref map.
+    ///
+    /// For a caller that reports one element and not the tree. The element was
+    /// observed, so the size of the rest of the window is no reason to fail.
+    pub(crate) fn save_refmap_or_only(
+        &mut self,
+        store: &RefStore,
+        kept: Option<&str>,
+    ) -> Result<String, AppError> {
+        match self.save_refmap(store, None) {
+            Err(AppError::Adapter(error)) if error.code == crate::ErrorCode::TreeTooLarge => {
+                self.refmap.retain_only(kept);
+                self.save_refmap(store, None)
+            }
+            saved => saved,
+        }
+    }
+
     pub(crate) fn bind_snapshot_id(&mut self, snapshot_id: String) {
         crate::refs::ref_token::qualify_tree_refs(&mut self.tree, &snapshot_id);
         self.snapshot_id = Some(snapshot_id);

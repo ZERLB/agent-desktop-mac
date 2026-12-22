@@ -261,12 +261,13 @@ fn text_match_response(
     start: Instant,
 ) -> Result<Value, AppError> {
     let store = RefStore::for_session(context.session_id())?;
-    let snapshot_id = result.save_refmap(&store, None)?;
+    let found = matches.first();
+    let kept = found.and_then(|found| found.ref_id.as_deref());
+    let snapshot_id = result.save_refmap_or_only(&store, kept)?;
     trace_artifacts::copy_refmap_if_full(context, &store, &snapshot_id, &result.refmap)?;
     result.bind_snapshot_id(snapshot_id.clone());
     emit_snapshot_saved(context, result)?;
     let elapsed = start.elapsed().as_millis();
-    let found = matches.first();
     let mut body = json!({
         "found": true,
         "text": text,

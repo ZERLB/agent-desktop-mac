@@ -87,6 +87,7 @@ fn a_traversal_limit_names_the_limit_and_is_not_retryable() {
         suggestion.contains("More time will not help"),
         "{suggestion}"
     );
+    assert!(suggestion.contains("--root"), "{suggestion}");
     assert_eq!(details["cause"], "traversal_limit");
     assert_eq!(details["retryable"], false);
 }

@@ -2,7 +2,10 @@ use crate::{AdapterError, ErrorCode};
 
 pub const MAX_OBSERVATION_NODES: usize = 50_000;
 pub const MAX_OBSERVATION_EDGES: usize = 100_000;
-pub const MAX_CHILDREN_PER_NODE: usize = 4_096;
+/// One flat list, such as a long log or feed on a web page, can hold thousands
+/// of children. The node and edge limits already bound the whole walk, so this
+/// only has to stop one runaway container from spending most of them.
+pub const MAX_CHILDREN_PER_NODE: usize = 16_384;
 pub const MAX_OBSERVATION_FIELD_BYTES: usize = 64 * 1024;
 pub const MAX_OBSERVATION_TEXT_BYTES: usize = 8 * 1024 * 1024;
 

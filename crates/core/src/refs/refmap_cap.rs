@@ -18,7 +18,7 @@ pub(crate) fn tree_too_large(refmap: &RefMap, serialized_bytes: u64) -> AdapterE
         ),
     )
     .with_suggestion(format!(
-        "Narrow the observation and retry: snapshot --skeleton and then --root @<snapshot_id>:eN to drill into one subtree; a wide tree needs this because --max-depth only helps when the deepest ref (depth {observed_depth}) is the cause; for find, tighten the query or lower --limit"
+        "To reach one element, run find --role <role> --name <name>, which saves only its match. To observe, narrow and retry: snapshot --skeleton and then --root @<snapshot_id>:eN to drill into one subtree; a wide tree needs this because --max-depth only helps when the deepest ref (depth {observed_depth}) is the cause; for find, tighten the query or lower --limit"
     ))
     .with_details(json!({
         "kind": "refmap_too_large",
