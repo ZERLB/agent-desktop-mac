@@ -27,6 +27,10 @@ for linea in sys.stdin:
         if nombre == "desktop_type":
             sobre = {"version": "2.6", "ok": False, "command": "type",
                      "error": {"code": "INVALID_ARGS", "message": "bad value 'x' at 3"}}
+        elif nombre == "desktop_find":
+            sobre = {"version": "2.7", "ok": False, "command": "find",
+                     "error": {"code": "TIMEOUT", "message": sys.argv[1], "details": {
+                         "kind": "locator_budget_limit", "cause": "traversal_limit", "text": sys.argv[1]}}}
         elif nombre == "desktop_wait":
             continue
         elif nombre == "desktop_bad":
@@ -67,6 +71,8 @@ def main():
             {"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": 4}},
             {"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {
                 "name": "desktop_bad", "arguments": {"x9": SECRETO}}},
+            {"jsonrpc": "2.0", "id": 6, "method": "tools/call", "params": {
+                "name": "desktop_find", "arguments": {"name": SECRETO}}},
         ]
         entrada = "".join(json.dumps(p) + "\n" for p in pedidos)
         proceso = subprocess.run(
@@ -74,7 +80,7 @@ def main():
              "--headed"],
             input=entrada.encode(), stdout=subprocess.PIPE, env=entorno, timeout=30)
         respuestas = [json.loads(l) for l in proceso.stdout.decode().splitlines()]
-        if [r["id"] for r in respuestas] != [1, 2, "tres", 5]:
+        if [r["id"] for r in respuestas] != [1, 2, "tres", 5, 6]:
             fallas.append("las respuestas no pasaron intactas: %r" % [r.get("id") for r in respuestas])
         if respuestas and respuestas[1]["result"]["structuredContent"]["data"]["text"] != SECRETO:
             fallas.append("el intermediario cambió el contenido de una respuesta")
@@ -93,6 +99,8 @@ def main():
             "wait": {"ok": False, "codigo": "CANCELLED"},
             "bad": {"ok": False, "codigo": "TOOL_ERROR", "opciones": "--x9",
                     "detalle": "Unknown argument '_' for desktop_bad. Known arguments: ref_id"},
+            "find": {"ok": False, "codigo": "TIMEOUT", "opciones": "--name",
+                     "detalle": "locator_budget_limit traversal_limit"},
             "mcp": {"rc": 0, "via": "mcp"},
         }
         for cmd, campos in esperado.items():
@@ -103,8 +111,8 @@ def main():
             for campo, valor in campos.items():
                 if linea.get(campo) != valor:
                     fallas.append("%s.%s = %r, se esperaba %r" % (cmd, campo, linea.get(campo), valor))
-        if len(lineas) != 5:
-            fallas.append("se esperaban 5 líneas y hay %d" % len(lineas))
+        if len(lineas) != 6:
+            fallas.append("se esperaban 6 líneas y hay %d" % len(lineas))
     for falla in fallas:
         print("FALLA:", falla)
     print("registro_mcp: %s" % ("bien" if not fallas else "%d fallas" % len(fallas)))

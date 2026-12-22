@@ -13,7 +13,8 @@
 # En los errores INVALID_ARGS guarda además el mensaje sin lo que iba entre comillas
 # ni números, y la forma del primer argumento después del comando (vacía, texto,
 # completa, corta, con mayúsculas, con cola…), para saber qué se escribió mal.
-# Nunca guarda textos, referencias,
+# En los demás errores guarda sólo el tipo y la causa que da agent-desktop, que son
+# claves fijas (como locator_budget_limit). Nunca guarda textos, referencias,
 # valores, capturas ni la salida del comando. Si el registro falla, la llamada no.
 
 REAL="${AGENT_DESKTOP_REAL:?Define AGENT_DESKTOP_REAL con la ruta del binario real de agent-desktop}"
@@ -131,6 +132,11 @@ printf '%s\n' "$salida"
             $hay_primero && forma=$(forma_ref "$primero")
             detalle=$(printf '%s' "$salida" | grep -o '"message":"[^"]*"' | head -1 | cut -d'"' -f4 \
                 | sed -E "s/'[^']*'/'_'/g" | tr -cd "A-Za-z_<>:@' .,()-" | cut -c1-100)
+        else
+            for clave in kind cause; do
+                valor=$(printf '%s' "$salida" | grep -oE "\"$clave\":\"[a-z_]{1,60}\"" | head -1 | cut -d'"' -f4)
+                [ -n "$valor" ] && detalle="${detalle:+$detalle }$valor"
+            done
         fi
     fi
     limpiar() { printf '%s' "$1" | tr -d '"\\\n\r' | cut -c1-80; }

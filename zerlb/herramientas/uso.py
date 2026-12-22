@@ -105,6 +105,14 @@ def resumir(filas, dias, md):
         fuera.append("Argumentos rechazados (comando · mensaje · opciones usadas · forma del primer argumento):")
         for (cmd, detalle, opciones, forma), n in argumentos.most_common(8):
             fuera.append(f"- {cmd} · {detalle} · {opciones} · {forma} ×{n}")
+    tipos = collections.Counter(
+        (f.get("cmd") or "?", f.get("codigo") or "?", f["detalle"], f.get("app") or "sin app")
+        for f in malas if f.get("codigo") != "INVALID_ARGS" and f.get("detalle"))
+    if tipos:
+        fuera.append("")
+        fuera.append("Tipo de falla (comando · código · tipo y causa · app):")
+        for (cmd, codigo, detalle, app), n in tipos.most_common(8):
+            fuera.append(f"- {cmd} · {codigo} · {detalle} · {app} ×{n}")
     return "\n".join(fuera)
 
 

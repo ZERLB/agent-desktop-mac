@@ -130,6 +130,13 @@ def detalle_de(sobre):
     return sin_valores(error.get("message") if isinstance(error, dict) else "")
 
 
+def tipo_de(sobre):
+    error = sobre.get("error") if isinstance(sobre, dict) else None
+    detalles = error.get("details") if isinstance(error, dict) else None
+    valores = [detalles.get(clave) for clave in ("kind", "cause")] if isinstance(detalles, dict) else []
+    return " ".join(v for v in valores if isinstance(v, str) and re.fullmatch(r"[a-z_]{1,60}", v))
+
+
 def texto_de(resultado):
     contenido = resultado.get("content") if isinstance(resultado, dict) else None
     if isinstance(contenido, list) and contenido and isinstance(contenido[0], dict):
@@ -190,6 +197,8 @@ def cerrar(clave, respuesta, cancelada=False):
             codigo = primero(sobre.get("error") or {}, "code", CODIGO)
         if codigo == "INVALID_ARGS":
             detalle = detalle_de(sobre)
+        elif not ok and not detalle:
+            detalle = tipo_de(sobre)
     app = llamada["app"] or (app_de_lectura(llamada["lectura"]) if llamada["lectura"] else "")
     anotar({
         "t": ahora(),
