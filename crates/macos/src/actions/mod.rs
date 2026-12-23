@@ -12,6 +12,8 @@ mod cell_editor;
 pub(crate) mod cell_read_back;
 pub(crate) mod cell_write_failure;
 pub(crate) mod chain;
+#[cfg(target_os = "macos")]
+pub(crate) mod copy_button;
 pub(crate) mod delivery_tracker;
 pub(crate) mod dispatch;
 pub(crate) mod echo_typing;

@@ -48,6 +48,7 @@ mod imp {
         deadline: Deadline,
     ) -> Result<DeliveryOutcome, AdapterError> {
         crate::tree::web_content::focus_page_without_focus(element, deadline);
+        let _awake = crate::actions::copy_button::wake_for_copy(element, deadline);
         super::press_then_select(
             selected_now(element, deadline),
             || crate::actions::ax_helpers::perform_observed_action(element, "AXPress", deadline),
