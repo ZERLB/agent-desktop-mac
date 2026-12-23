@@ -92,6 +92,7 @@ fn snapshot_command(kind: SnapshotSurface) -> serde_json::Value {
             diff_from: None,
             since: None,
             text: false,
+            relations: false,
         },
         &adapter,
         &context,

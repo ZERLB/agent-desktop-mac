@@ -39,6 +39,8 @@ pub struct SnapshotArgs {
     pub since: Option<String>,
     /// Return the tree as an indented text outline with refs instead of JSON.
     pub text: bool,
+    /// Read semantic cross-node relations across every node.
+    pub relations: bool,
 }
 
 fn tree_options(args: &SnapshotArgs) -> crate::adapter::TreeOptions {
@@ -57,6 +59,11 @@ fn tree_options(args: &SnapshotArgs) -> crate::adapter::TreeOptions {
         surface: args.surface,
         skeleton: skeleton_applies,
         force_renderer_accessibility: args.force_electron_a11y,
+        relations: if args.relations {
+            crate::RelationReadPolicy::Full
+        } else {
+            crate::RelationReadPolicy::Selective
+        },
     }
 }
 

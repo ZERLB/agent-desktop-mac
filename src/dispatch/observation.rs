@@ -34,6 +34,7 @@ pub(super) fn snapshot(
             diff_from: args.diff,
             since: args.since,
             text: args.text,
+            relations: args.tree.relations,
         },
         adapter,
         context,

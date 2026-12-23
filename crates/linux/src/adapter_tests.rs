@@ -40,6 +40,7 @@ fn snapshot_args(surface: SnapshotSurface) -> agent_desktop_core::commands::snap
         diff_from: None,
         since: None,
         text: false,
+        relations: false,
     }
 }
 

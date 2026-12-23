@@ -175,6 +175,7 @@ impl ObservedTree {
             children_count,
             source_child_index: _,
             wrapper,
+            relations,
         } = subtree;
         self.nodes.push(ObservedNode {
             evidence,
@@ -185,6 +186,7 @@ impl ObservedTree {
             children_count,
             ref_id: None,
             native_id_is_positional: false,
+            relations,
         });
         self.logical_depths.push(logical_depth);
         let child_logical_depth = logical_depth.saturating_add(u8::from(!wrapper));
@@ -302,6 +304,8 @@ impl ObservedTree {
                     .unwrap_or_default(),
                 bounds: node.evidence.ref_evidence.bounds.known().copied(),
                 ref_bounds: node.evidence.ref_evidence.window_bounds.known().copied(),
+                relations: None,
+                relation_node: node.relations.node_id,
                 descriptors: node.evidence.ref_evidence.descriptors.clone(),
             },
             children_count: node.children_count,

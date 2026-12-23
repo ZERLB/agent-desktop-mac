@@ -238,6 +238,7 @@ pub(super) fn snapshot_args() -> SnapshotArgs {
         diff_from: None,
         since: None,
         text: false,
+        relations: false,
     }
 }
 
