@@ -1,7 +1,6 @@
 use super::*;
 use crate::system::window::cg_window::WindowRecord;
 use agent_desktop_core::{Deadline, Rect};
-use rustc_hash::FxHashMap;
 
 fn ax_state(
     focused: FocusedWindowIdentity,

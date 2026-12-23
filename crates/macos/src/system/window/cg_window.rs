@@ -72,7 +72,7 @@ impl WindowRecordScope<'_> {
         match self {
             Self::Pid(expected) => pid == expected,
             Self::Pids(expected) => expected.contains(&pid),
-            Self::Window(_) => true,
+            Self::Window(_) | Self::Every => true,
         }
     }
 
