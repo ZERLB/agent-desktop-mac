@@ -1,0 +1,26 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Listas y tabla agent-desktop</title>
+<style>body{font:15px sans-serif;margin:16px}ul{border:1px solid #888;list-style:none;padding:0;margin:0;width:200px}li{padding:4px}p{margin:8px 0}</style></head><body>
+<p><label for="a">Abre al enfocar</label> <input id="a" role="combobox" aria-expanded="false" aria-controls="la" autocomplete="off"> <output id="oa">nada</output></p>
+<p><label for="b">Abre al hacer clic</label> <input id="b" role="combobox" aria-expanded="false" aria-controls="lb" autocomplete="off"> <output id="ob">nada</output></p>
+<p><label for="c">Filtra al escribir</label> <input id="c" role="combobox" aria-expanded="false" aria-controls="lc" autocomplete="off"> <output id="oc">nada</output></p>
+<p><label for="d">Datalist nativo</label> <input id="d" list="ld"><datalist id="ld"><option>México<option>Perú<option>Chile</datalist> <output id="od">nada</output></p>
+<p><label for="e">Select nativo</label> <select id="e"><option>México<option>Perú<option>Chile</select> <output id="oe">nada</output></p>
+<p><label id="lf">Botón con lista</label> <button id="f" role="combobox" aria-labelledby="lf" aria-expanded="false" aria-haspopup="listbox" aria-controls="lif">México</button> <output id="of">nada</output></p>
+<p><label for="g">Sin lista</label> <input id="g" role="combobox" autocomplete="off"> <output id="og">nada</output></p>
+<ul aria-label="Otra lista"><li>Perú</li></ul>
+<div id="portal"></div>
+<p>Renglón: <output id="ot">nada</output></p>
+<table id="t"><tr><th>N</th><th>Acción</th></tr></table>
+<script>
+const $=i=>document.getElementById(i),P=['México','Perú','Chile'];
+function cerrar(c){const u=document.getElementById(c.getAttribute('aria-controls'));if(u)u.remove();c.setAttribute('aria-expanded','false')}
+function abrir(c,items,set){cerrar(c);if(!items.length)return;const u=document.createElement('ul');u.role='listbox';u.id=c.getAttribute('aria-controls');
+items.forEach(x=>{const l=document.createElement('li');l.role='option';l.textContent=x;l.setAttribute('aria-selected','false');l.onmousedown=e=>e.preventDefault();l.onclick=()=>{set(x);cerrar(c)};u.append(l)});$('portal').append(u);c.setAttribute('aria-expanded','true')}
+const campo=(i)=>x=>{$(i).value=x;$('o'+i).textContent='elegido '+x};
+$('a').onfocus=()=>setTimeout(()=>abrir($('a'),P,campo('a')),80);$('a').onblur=()=>cerrar($('a'));
+$('b').onclick=()=>$('b').getAttribute('aria-expanded')=='true'?cerrar($('b')):abrir($('b'),P,campo('b'));$('b').onblur=()=>cerrar($('b'));
+$('c').oninput=()=>setTimeout(()=>abrir($('c'),$('c').value?P.filter(x=>x.toLowerCase().startsWith($('c').value.toLowerCase())):[],campo('c')),150);$('c').onblur=()=>cerrar($('c'));
+$('d').onchange=()=>$('od').textContent='cambio '+$('d').value;$('e').onchange=()=>$('oe').textContent='elegido '+$('e').value;
+$('f').onclick=()=>$('f').getAttribute('aria-expanded')=='true'?cerrar($('f')):abrir($('f'),P,x=>{$('f').textContent=x;$('of').textContent='elegido '+x});
+for(let i=1;i<=300;i++){const r=$('t').insertRow();r.insertCell().textContent=i;const b=document.createElement('button');b.textContent='Editar '+i;b.onclick=()=>$('ot').textContent='renglón '+i;r.insertCell().append(b)}
+</script></body></html>
