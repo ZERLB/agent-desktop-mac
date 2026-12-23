@@ -17,12 +17,7 @@ pub(super) fn open_list_item(
     deadline: Deadline,
 ) -> Result<Option<AXElement>, AdapterError> {
     let instant = crate::tree::locator_deadline::remaining(deadline).map(|_| deadline)?;
-    let linked = crate::tree::surface_read::elements(control, "AXLinkedUIElements", instant)
-        .unwrap_or_default();
-    if let Some(item) = linked
-        .iter()
-        .find_map(|list| named_item(list, value, deadline))
-    {
+    if let Some(item) = linked_list_item(control, value, deadline) {
         return Ok(Some(item));
     }
     let mut ancestor = parent(control, instant);
@@ -39,6 +34,18 @@ pub(super) fn open_list_item(
         ancestor = parent(&current, instant);
     }
     Ok(None)
+}
+
+/// Finds the option named `value` in a list the control itself names.
+pub(super) fn linked_list_item(
+    control: &AXElement,
+    value: &str,
+    deadline: Deadline,
+) -> Option<AXElement> {
+    crate::tree::surface_read::elements(control, "AXLinkedUIElements", deadline)
+        .unwrap_or_default()
+        .iter()
+        .find_map(|list| named_item(list, value, deadline))
 }
 
 fn named_item(list: &AXElement, value: &str, deadline: Deadline) -> Option<AXElement> {

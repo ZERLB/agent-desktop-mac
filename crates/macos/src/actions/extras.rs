@@ -47,6 +47,9 @@ fn select_combobox(
     deadline: Deadline,
 ) -> Result<bool, AdapterError> {
     prepare(element, deadline)?;
+    if crate::actions::select::select_web_option::owns_page_list(element, deadline) {
+        return crate::actions::select::select_web_option::select(element, value, deadline);
+    }
     let own_menu_open =
         crate::actions::owned_menu::owned_menu_open(element, deadline) == Some(true);
     let has_popup = !own_menu_open && crate::actions::owned_menu::has_popup(element, deadline);
