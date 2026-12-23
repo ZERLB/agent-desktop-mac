@@ -34,7 +34,7 @@ agent-desktop snapshot [--app NAME] [--window-id ID] [-i] [--compact] [--skeleto
     <tr><td><code>--timeout-ms MS</code></td><td><code>3000</code></td><td>Observation deadline. A full snapshot that runs out succeeds with <code>complete: false</code>. See <a href="/desktop/skeleton-and-drill-down#partial-observations">Partial observations</a>.</td></tr>
     <tr><td><code>--surface KIND</code></td><td><code>window</code></td><td>Read the selected UI surface. On macOS, <code>menu</code> and <code>menubar</code> are application-owned, and <code>notification-center</code> reads the open Notification Center panel. A closed center returns <code>WINDOW_NOT_FOUND</code>. See <a href="/desktop/surfaces#surface-kinds">Surface kinds</a>.</td></tr>
     <tr><td><code>--since SNAPSHOT_ID</code></td><td>none</td><td>Return only what changed since that snapshot of the same target. See <a href="/desktop/snapshots-and-refs#read-only-the-changes">Read only the changes</a>.</td></tr>
-    <tr><td><code>--text</code></td><td>off</td><td>Return the tree as an indented text outline with the same refs in <code>data.text</code> instead of <code>data.tree</code>, and add <code>data.format: "text"</code>. One line per node: <code>role "name" = "value" [states] desc "..." hint "..." (N children) @ref</code>. The text omits <code>bounds</code> and <code>available_actions</code>, and writes a <code>secure</code> node's value as <code>&lt;secure&gt;</code>. Cannot combine with <code>--since</code>.</td></tr>
+    <tr><td><code>--text</code></td><td>off</td><td>Return the tree as an indented text outline with the same refs in <code>data.text</code> instead of <code>data.tree</code>, and add <code>data.format: "text"</code>. One line per node: <code>role "name" = "value" [states] desc "..." hint "..." error "..." describedby "..." controls @ref (x,y wxh) (N children) @ref</code>. The text omits <code>available_actions</code>, shows bounds only with <code>--include-bounds</code>, and writes a <code>secure</code> node's value as <code>&lt;secure&gt;</code>. Cannot combine with <code>--since</code>.</td></tr>
     <tr><td><code>--force-electron-a11y</code></td><td>off</td><td>Assume Chromium renderer accessibility is already forced, which skips the activation guidance.</td></tr>
     <tr><td><code>--relations</code></td><td>off</td><td>Read cross-node accessibility relations (<code>error_message</code>, <code>described_by</code>, <code>controls</code>) across every node instead of the default selective gate.</td></tr>
   </tbody>
@@ -113,6 +113,7 @@ Returns the ref of the element under a screen point, so you can act on it with a
 
 ```bash
 agent-desktop element-at --xy X,Y [--app NAME] [--window-id ID] [--max-depth N] [--timeout-ms MS]
+agent-desktop element-at --window-id ID --window-xy X,Y [--max-depth N] [--timeout-ms MS]
 ```
 
 <table>
@@ -120,7 +121,8 @@ agent-desktop element-at --xy X,Y [--app NAME] [--window-id ID] [--max-depth N] 
     <tr><th>Flag</th><th>Default</th><th>Meaning</th></tr>
   </thead>
   <tbody>
-    <tr><td><code>--xy X,Y</code></td><td>required</td><td>Screen point, in the space <code>list-windows</code> bounds use. Write a negative value with <code>=</code>: <code>--xy=-100,50</code>.</td></tr>
+    <tr><td><code>--xy X,Y</code></td><td>this or <code>--window-xy</code></td><td>Screen point, in the space <code>list-windows</code> bounds use. Write a negative value with <code>=</code>: <code>--xy=-100,50</code>.</td></tr>
+    <tr><td><code>--window-xy X,Y</code></td><td>this or <code>--xy</code></td><td>Point from the top-left corner of the window. For a pixel of its <code>screenshot</code>, divide both numbers by <code>scale_factor</code>.</td></tr>
     <tr><td><code>--app NAME</code>, <code>--window-id ID</code></td><td>focused window</td><td>Which window to look in, with the same rules as <code>snapshot</code>.</td></tr>
     <tr><td><code>--max-depth N</code></td><td><code>10</code></td><td>Snapshot depth.</td></tr>
     <tr><td><code>--timeout-ms MS</code></td><td><code>3000</code></td><td>Deadline for the snapshot and for the hit tests.</td></tr>
@@ -263,6 +265,8 @@ agent-desktop screenshot --screen 0 screen.png
   "data": { "format": "png", "height": 900, "path": "/tmp/screen.png", "scale_factor": 1.0, "width": 1440 }
 }
 ```
+
+A window capture also carries the window's `bounds` when the image covers exactly that rectangle. Then a pixel divided by `scale_factor` is a point of the window: pass it to `element-at --window-xy` or `mouse-click --window-xy`. On macOS the image has no shadow around the window.
 
 `screenshot --app`, `snapshot --app` and `list-windows --app` read the same window inventory, but only `screenshot` needs a window. For an app with no listed window, such as one whose only windows are hidden helpers, `list-windows --app` returns an empty list and `screenshot --app` returns `WINDOW_NOT_FOUND`; `snapshot --app` on the default `window` surface returns a process-owned snapshot for a background app, with no `data.window`, and `WINDOW_NOT_FOUND` for any other app. When several running instances share an app name, `list-windows --app` lists the windows of every instance and `--window-id` selects the window and its instance. `screenshot --app` needs one instance, so it returns `AMBIGUOUS_TARGET`; pass `--window-id` instead. `snapshot --app` on the `window` surface chooses one window from every matching instance by the order in [Choose the window](/desktop/snapshots-and-refs#choose-the-window): the only window, then the visible ones, then the single focused one, then the accessible ones. It succeeds when one instance's window is the only one in play, such as when that instance is frontmost, and returns `AMBIGUOUS_TARGET` only when several windows survive that order. An app that lists no window is resolved to one instance before the choice, so `snapshot --app` there returns `AMBIGUOUS_TARGET` when instances share its name. On macOS, `snapshot --app` for the `menu` or `menubar` surface resolves the application itself, which is ambiguous in the same way.
 

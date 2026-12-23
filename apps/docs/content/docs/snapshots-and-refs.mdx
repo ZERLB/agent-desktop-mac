@@ -221,8 +221,10 @@ window "Notes"
   statictext "Last edited today"
 ```
 
-- A line reads `role "name" = "value" [states] desc "..." hint "..." (N children) @ref`; an empty field is left out, and a value equal to the name is written once.
-- `bounds` and `available_actions` are not rendered; use the JSON tree when you need them.
+- A line reads `role "name" = "value" [states] desc "..." hint "..." error "..." describedby "..." controls @ref (x,y wxh) (N children) @ref`; an empty field is left out, and a value or a description equal to the name is written once.
+- `error`, `describedby`, and `controls` name the related elements: the error text of an invalid field, or the list a combo box opened.
+- `available_actions` is not rendered; use the JSON tree when you need it. The rectangle appears only with `--include-bounds`.
+- An unnamed `group` around one child or none, and a text leaf that repeats the name around it, are left out.
 - A `secure` node's value is written `<secure>` and never as text.
 - `--text` composes with `-i`, `--compact`, `--skeleton`, `--root`, `--surface`, `--max-depth`, and `--wait-for`; it cannot combine with `--since`, whose delta is node JSON.
 
