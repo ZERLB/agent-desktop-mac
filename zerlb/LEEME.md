@@ -1,5 +1,7 @@
 # agent-desktop para Mac · copia de ZERLB
 
+[In English](README.md)
+
 Esta es la versión **para Mac** de [vercel-labs/agent-desktop](https://github.com/vercel-labs/agent-desktop), la herramienta que deja que un agente de IA lea y maneje las apps de escritorio por la accesibilidad del sistema. La mantenemos para arreglar lo que falla en el uso real (sobre todo macOS en español, macOS 26 y páginas web) y para recibir cada versión nueva del original.
 
 Se compila, se prueba y se usa en macOS (Apple Silicon). El código de Windows y Linux del original se conserva sin cambios, sólo para poder juntar cada versión nueva de Vercel sin conflictos; esta copia no lo prueba ni lo da por bueno.
@@ -36,7 +38,7 @@ Cada arreglo salió de una prueba real en una Mac con macOS 26 en español, y ti
 
 **Propuestas al original.** Lo que le sirve a cualquiera se le propone a Vercel, un arreglo por propuesta. Ya están en el original el nombre traducido en `launch` y las búsquedas sin acentos (sus #800 y #803, con crédito de coautor). En revisión desde el 21-dic-2026: los títulos de ventana sin Grabación de pantalla ([#1024](https://github.com/vercel-labs/agent-desktop/pull/1024)), Chrome o Edge recién abiertos en segundo plano ([#1025](https://github.com/vercel-labs/agent-desktop/pull/1025)), la opción mal escrita ([#1026](https://github.com/vercel-labs/agent-desktop/pull/1026)) y la referencia mal formada ([#1027](https://github.com/vercel-labs/agent-desktop/pull/1027)).
 
-Archivos cambiados respecto del original: `crates/macos/src/notifications/{nc_session.rs,actions.rs,mod.rs,scan.rs,custom_actions.rs}`, `crates/macos/src/system/window/window_postcondition.rs`, `crates/macos/src/system/launch_bridge.m` (con su prueba `tests/native/launch_display_name_test.m`), `crates/macos/src/tree/{web_content.rs,mod.rs,adapter.rs}`, `crates/macos/src/tree/properties/action_list.rs`, `crates/macos/src/actions/select/select_menu.rs`, `crates/macos/src/actions/chain/chain_value_write.rs`, `crates/macos/src/actions/{type_text.rs,physical_keyboard.rs}`, `crates/macos/src/input/keyboard/{keyboard_event.rs,mod.rs}`, `crates/core/src/tree/{search_text.rs,search_text_tests.rs}`, `crates/core/src/refs/{ref_token.rs,ref_token_tests.rs}`, `crates/macos/src/system/window/{window_ax_state.rs,cg_window.rs,window_inventory.rs,window_resolve.rs}` (con sus pruebas), `crates/macos/src/tree/{renderer_evidence.rs,query/traversal.rs}`, `src/diagnostic/mod.rs`, `src/main.rs`, `crates/core/src/actions/post_action.rs`, `skills/agent-desktop/SKILL.md`, `skills/agent-desktop-macos/SKILL.md` y `README.md`. El aviso de cambios que pide la licencia Apache-2.0 es esta lista y el historial de Git.
+**Archivos cambiados respecto del original.** Al 22-dic-2026 son 176, casi todos en `crates/macos/` y `crates/core/`, más esta carpeta. La lista al día: [comparación en GitHub](https://github.com/vercel-labs/agent-desktop/compare/main...ZERLB:agent-desktop-mac:main) o `git diff --stat upstream/main`. Con el historial de Git, es el aviso de cambios que pide la licencia Apache-2.0.
 
 ## Banco de pruebas web
 
@@ -116,7 +118,9 @@ sh zerlb/herramientas/compilar.sh                       # compila la CLI y el ay
 sh zerlb/herramientas/compilar.sh --instalar ~/bin/ad   # además los instala y guarda los anteriores
 ```
 
-Las pruebas del proyecto se corren como dice `AGENTS.md`. Al 3-nov-2026 pasan las 2,921 del equipo anfitrión macOS.
+Las pruebas del proyecto se corren como dice `AGENTS.md`. Al 22-dic-2026 pasan las 3,961 de la revisión rápida (`verify.sh --quick`) en una Mac.
+
+En GitHub, `ci.yml` prueba cada cambio. A veces no hay una Mac libre y la corrida queda en rojo sin haber probado nada: `zerlb-retry.yml` la vuelve a pedir, hasta cinco intentos. Una prueba que sí corrió y falló se queda en rojo.
 
 ## Medir el uso para saber qué mejorar
 

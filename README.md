@@ -1,6 +1,8 @@
 # agent-desktop
 
-> **agent-desktop para Mac (ZERLB).** Esta copia de [vercel-labs/agent-desktop](https://github.com/vercel-labs/agent-desktop) está hecha y probada para macOS: arreglos para macOS en español, macOS 26 y páginas web (Safari, Chrome, Edge), pruebas con las apps de uso diario, un banco de pruebas y la medición del uso. Qué cambia y cómo se usa: [zerlb/LEEME.md](zerlb/LEEME.md). This is a macOS-focused fork with fixes for non-English systems, macOS 26 and web content; see [zerlb/LEEME.md](zerlb/LEEME.md).
+> **agent-desktop for Mac (ZERLB).** A fork of [vercel-labs/agent-desktop](https://github.com/vercel-labs/agent-desktop) with fixes for systems that are not in English, macOS 26 and web pages in Safari, Chrome and Edge. The commands below are the same, but npm and Homebrew install the original: [what this fork fixes and how to install it](zerlb/README.md).
+>
+> **En español:** copia hecha y probada para macOS, con arreglos para el sistema en español, macOS 26 y páginas web. Qué cambia, cómo se instala y cómo se prueba: [zerlb/LEEME.md](zerlb/LEEME.md).
 
 Computer use for AI agents: see and operate desktop apps on macOS, Windows, and Linux through the OS accessibility tree.
 
