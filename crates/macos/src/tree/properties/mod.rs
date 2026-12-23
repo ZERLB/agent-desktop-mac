@@ -12,6 +12,8 @@ pub(crate) mod custom_content;
 pub(crate) mod echo_readback;
 pub(crate) mod element;
 pub(crate) mod empty_text;
+#[cfg(target_os = "macos")]
+pub(crate) mod expandable;
 pub(crate) mod grid_position;
 pub(crate) mod menu_shortcut;
 pub(crate) mod native_id;
