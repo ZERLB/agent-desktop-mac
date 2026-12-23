@@ -1,5 +1,5 @@
 use super::*;
-use crate::{ErrorCode, adapter::SnapshotSurface, refs::RefEntry};
+use crate::{adapter::SnapshotSurface, refs::RefEntry};
 use std::{sync::Mutex, time::Duration};
 
 struct TimedResolver {
@@ -28,7 +28,7 @@ fn locator_anchor_never_falls_back_to_the_public_strict_resolver() {
         .err()
         .expect("unsupported exact-path resolution must fail closed");
 
-    assert_eq!(error.code, ErrorCode::PlatformNotSupported);
+    assert_eq!(error.code, crate::ErrorCode::PlatformNotSupported);
     assert_eq!(*resolver.observed.lock().expect("capture lock"), None);
 }
 

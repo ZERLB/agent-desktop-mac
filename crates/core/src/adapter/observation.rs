@@ -1,13 +1,13 @@
-use super::live_read::optional_live_read;
 use crate::{
     AccessibilityNode, AdapterError, AppInfo, Deadline, Rect, SnapshotSurface, SurfaceInfo,
     WindowInfo,
-    adapter::live_element::LiveElement,
+    adapter::live_element::{LiveElement, optional_live_read},
     adapter::native_handle::NativeHandle,
     locator::live_locator::{ObservationRequest, ObservationRoot, ObservedTree},
     refs::RefEntry,
     system::window_filter::WindowFilter,
     tree::element_state::ElementState,
+    tree::text_style::TextStyleRead,
     tree::tree_options::TreeOptions,
 };
 
@@ -227,6 +227,18 @@ pub trait ObservationOps: Send + Sync {
         _: Deadline,
     ) -> Result<Option<String>, AdapterError> {
         Err(AdapterError::not_supported("get_element_url"))
+    }
+
+    /// Formatting of up to `max_chars` characters from `offset`, as runs. A
+    /// secure field and a control without text formatting are refused.
+    fn get_text_style_runs(
+        &self,
+        _handle: &NativeHandle,
+        _offset: usize,
+        _max_chars: usize,
+        _deadline: Deadline,
+    ) -> Result<TextStyleRead, AdapterError> {
+        Err(AdapterError::not_supported("get_text_style_runs"))
     }
 
     /// Selected text offsets in UTF-16 code units, or unavailable evidence.

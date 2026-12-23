@@ -5,7 +5,6 @@ pub mod hit_test;
 pub(crate) mod input;
 pub mod live_element;
 pub(crate) mod live_identity;
-pub(crate) mod live_read;
 pub mod native_handle;
 pub(crate) mod observation;
 #[cfg(test)]
@@ -17,7 +16,6 @@ mod test_support;
 
 pub(crate) use actions::ActionOps;
 pub(crate) use input::InputOps;
-pub(crate) use live_read::optional_live_read;
 pub(crate) use observation::ObservationOps;
 #[cfg(test)]
 pub(crate) use saved_ref_test_support::{
@@ -32,7 +30,7 @@ pub(crate) use test_support::{
     recorded_action_state, test_report,
 };
 
-pub(crate) use crate::adapter::live_element::LiveElement;
+pub(crate) use crate::adapter::live_element::{LiveElement, optional_live_read};
 pub(crate) use crate::adapter::native_handle::NativeHandle;
 pub(crate) use crate::snapshot::snapshot_surface::SnapshotSurface;
 pub(crate) use crate::system::screenshot_target::ScreenshotTarget;
