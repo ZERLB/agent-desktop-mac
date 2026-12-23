@@ -27,7 +27,7 @@ pub(crate) fn update(control: &CursorOverlayControl) -> Result<(), AdapterError>
         return inactive_session(control);
     }
     let budget = if matches!(control, CursorOverlayControl::Present { .. }) {
-        CURSOR_ARRIVAL_TIMEOUT_MS
+        arrival_ms(control)
     } else {
         4_000
     };
@@ -57,6 +57,14 @@ fn inactive_session(control: &CursorOverlayControl) -> Result<(), AdapterError> 
             .with_platform_detail("the session has no active cursor overlay to draw for"));
     }
     Ok(())
+}
+
+fn arrival_ms(control: &CursorOverlayControl) -> u64 {
+    control
+        .motion()
+        .map_or(CURSOR_ARRIVAL_TIMEOUT_MS, |motion| {
+            motion.arrival_timeout_ms()
+        })
 }
 
 fn broadcast(control: &CursorOverlayControl) -> Result<(), AdapterError> {
@@ -289,7 +297,7 @@ fn exchange(
         ));
     }
     let budget = if travels {
-        remaining.min(Duration::from_millis(CURSOR_ARRIVAL_TIMEOUT_MS))
+        remaining.min(Duration::from_millis(arrival_ms(control)))
     } else {
         remaining
     };
