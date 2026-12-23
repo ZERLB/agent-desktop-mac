@@ -82,3 +82,21 @@ fn highlight_is_requested_only_when_enabled_and_a_target_is_known() {
         ARROW_AFTER_EFFECT | REDUCE_MOTION
     );
 }
+
+#[test]
+fn caret_only_updates_leave_the_overlay_anchor_unchanged() {
+    for phase in [CursorPhase::Caret, CursorPhase::CaretFollow] {
+        let caret = instruction(phase, false).with_arrival(agent_desktop_core::CursorArrival::new(
+            false,
+            Some(ProcessId::new(42)),
+        ));
+        assert!(anchor_target(&caret).is_none(), "{phase:?}");
+    }
+    let travel = instruction(CursorPhase::Travel, false).with_arrival(
+        agent_desktop_core::CursorArrival::new(false, Some(ProcessId::new(42))),
+    );
+    assert_eq!(
+        anchor_target(&travel).map(|(pid, at)| (pid, at.x, at.y)),
+        Some((42, 5.0, 5.0))
+    );
+}
