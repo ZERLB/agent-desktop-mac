@@ -19,6 +19,8 @@ pub enum TreeProperty {
     ClassName,
     HelpText,
     FullDescription,
+    AcceleratorKey,
+    AccessKey,
     LabeledBy,
     DescribedBy,
     ControllerFor,
@@ -141,12 +143,17 @@ impl TreeProperty {
     /// nothing consumes it on the pinned stack (A16-6 measured it carrying no
     /// `class` token, so `dom_classes` ships schema-only), and the standing
     /// rule is that nothing unread is paid for.
-    pub const WALK_SET: [TreeProperty; 49] = [
+    ///
+    /// `AcceleratorKey` and `AccessKey` join the same flat batch so a
+    /// snapshot's `shortcut` descriptor costs no extra round trip.
+    pub const WALK_SET: [TreeProperty; 51] = [
         TreeProperty::Name,
         TreeProperty::AutomationId,
         TreeProperty::ClassName,
         TreeProperty::HelpText,
         TreeProperty::FullDescription,
+        TreeProperty::AcceleratorKey,
+        TreeProperty::AccessKey,
         TreeProperty::LabeledBy,
         TreeProperty::Value,
         TreeProperty::RangeValue,
@@ -223,6 +230,8 @@ impl TreeProperty {
             | TreeProperty::LegacyDefaultAction => true,
             TreeProperty::AutomationId
             | TreeProperty::ClassName
+            | TreeProperty::AcceleratorKey
+            | TreeProperty::AccessKey
             | TreeProperty::LabeledBy
             | TreeProperty::DescribedBy
             | TreeProperty::ControllerFor
@@ -323,6 +332,8 @@ impl TreeProperty {
             Self::ClassName => "ClassName",
             Self::HelpText => "HelpText",
             Self::FullDescription => "FullDescription",
+            Self::AcceleratorKey => "AcceleratorKey",
+            Self::AccessKey => "AccessKey",
             Self::LabeledBy => "LabeledBy",
             Self::DescribedBy => "DescribedBy",
             Self::ControllerFor => "ControllerFor",

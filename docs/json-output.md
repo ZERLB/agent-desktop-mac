@@ -260,14 +260,25 @@ A snapshot node carries `relations` when the platform publishes semantic links f
 - Under `--compact`, a collapsed nameless wrapper drops its own relations.
 - Pass `--relations` on `snapshot` to request full-tree relation reads on platforms that gate relation calls by default.
 
-## Menu item shortcuts
+## Control shortcuts
 
-On macOS, a `menuitem` node in a snapshot carries `shortcut` when the item binds
-a key chord, such as `cmd+n`, `alt+shift+cmd+s`, or `cmd+delete`. The value uses
-the names `press` accepts: modifiers in the order `ctrl`, `alt`, `shift`, `cmd`,
-then the key. The field is absent, never null or empty, when the item binds
-nothing or binds a key `press` cannot send, and on every node that is not a menu
-item. It is a presentation field only and plays no part in ref identity.
+A menu item or button node carries `shortcut` when the platform publishes a
+single key chord for it: macOS menu items from their Command attributes, Windows
+controls from `AcceleratorKey`, and Linux AT-SPI menu items and buttons from
+`keyshortcuts` or `Action.GetKeyBinding`. The value uses the names `press`
+accepts: modifiers in the order `ctrl`, `alt`, `shift`, then the platform's Meta
+name (`cmd` on macOS, `win` on Windows, `super` on Linux), then the key. Examples
+are `cmd+n`, `alt+shift+cmd+s`, `ctrl+shift+s`, and `<Primary>b` normalized to
+`ctrl+b`.
+
+The field is absent, never null or empty, when the control binds nothing, when
+the platform value is not one chord `press` can send, or when the chord is one
+`press` blocks without `--force` (such as `cmd+q` on macOS or `alt+f4` on
+Windows). A platform value that is not one sendable chord is reported verbatim
+as `shortcut_raw` instead: a multi-chord sequence such as `Ctrl+K Ctrl+S`, an
+unrecognized key, or a Windows `AccessKey` mnemonic. A blocked chord sets
+neither field. Both fields are presentation only and play no part in ref
+identity.
 
 ## Find result shape
 

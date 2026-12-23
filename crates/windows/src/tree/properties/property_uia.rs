@@ -20,6 +20,8 @@ pub fn uia_property(property: TreeProperty) -> UIProperty {
         TreeProperty::ClassName => UIProperty::ClassName,
         TreeProperty::HelpText => UIProperty::HelpText,
         TreeProperty::FullDescription => UIProperty::FullDescription,
+        TreeProperty::AcceleratorKey => UIProperty::AcceleratorKey,
+        TreeProperty::AccessKey => UIProperty::AccessKey,
         TreeProperty::LabeledBy => UIProperty::LabeledBy,
         TreeProperty::DescribedBy => UIProperty::DescribedBy,
         TreeProperty::ControllerFor => UIProperty::ControllerFor,
