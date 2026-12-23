@@ -14,6 +14,7 @@ pub(crate) mod node_read_context;
 pub(crate) mod popup_children;
 pub(crate) mod read_error;
 mod renderer_verdict;
+pub(crate) mod table_axes;
 mod traversal;
 pub(crate) mod visible_rows;
 
