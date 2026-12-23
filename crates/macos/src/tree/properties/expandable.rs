@@ -4,17 +4,17 @@
 //! Chromium answers both with `false` on every node of a page, static text
 //! included, and names the attribute only on a node that can expand. A `false`
 //! is therefore not believed on its own: a role that never expands drops it,
-//! and any other role is asked for its attribute names, once for both.
+//! and any other role is asked for its attribute names, once for both. Groups
+//! and lists are asked too: a web application, a `<details>` and a listbox can
+//! be collapsed under those roles.
 
 use agent_desktop_core::Deadline;
 
 use crate::tree::AXElement;
 
-const NEVER_EXPANDS: [&str; 12] = [
-    "AXGroup",
+const NEVER_EXPANDS: [&str; 10] = [
     "AXHeading",
     "AXImage",
-    "AXList",
     "AXProgressIndicator",
     "AXScrollArea",
     "AXSlider",
@@ -79,14 +79,21 @@ mod tests {
 
     #[test]
     fn a_role_that_never_expands_is_not_collapsed() {
-        for role in ["AXStaticText", "AXGroup", "AXWebArea", "AXHeading"] {
+        for role in ["AXStaticText", "AXImage", "AXWebArea", "AXHeading"] {
             assert_eq!(settle(Some(role), Some(false), unasked), None, "{role}");
         }
     }
 
     #[test]
     fn a_control_is_collapsed_only_when_it_names_the_attribute() {
-        for role in [Some("AXButton"), Some("AXComboBox"), Some("AXRow"), None] {
+        for role in [
+            Some("AXButton"),
+            Some("AXComboBox"),
+            Some("AXGroup"),
+            Some("AXList"),
+            Some("AXRow"),
+            None,
+        ] {
             assert_eq!(settle(role, Some(false), || Some(true)), Some(false));
             assert_eq!(settle(role, Some(false), || Some(false)), None);
             assert_eq!(settle(role, Some(false), || None), Some(false));
