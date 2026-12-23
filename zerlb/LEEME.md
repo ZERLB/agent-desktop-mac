@@ -137,7 +137,7 @@ sh zerlb/herramientas/compilar.sh --instalar ~/bin/ad   # además los instala y 
 
 Las pruebas del proyecto se corren como dice `AGENTS.md`. Al 23-dic-2026 pasan las 4,578 de los cuatro paquetes de Mac.
 
-En GitHub, `ci.yml` prueba cada cambio. A veces no hay una Mac libre y la corrida queda en rojo sin haber probado nada: `zerlb-retry.yml` la vuelve a pedir, hasta cinco intentos. Una prueba que sí corrió y falló se queda en rojo.
+En GitHub, `ci.yml` prueba cada cambio. A veces no hay una Mac libre y la corrida queda en rojo sin haber probado nada: `zerlb-retry.yml` la vuelve a pedir cada diez minutos, hasta quince intentos. Una prueba que sí corrió y falló se queda en rojo.
 
 ## Medir el uso para saber qué mejorar
 
