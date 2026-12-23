@@ -19,10 +19,49 @@ use serde_json::{Value, json};
 /// How many candidates are hit-tested before the walk gives up.
 const MAX_HIT_TESTS: usize = 8;
 
+/// The point to look under: on the screen, or from the top-left corner of the
+/// window the snapshot reads, as a point taken off that window's image is.
+#[derive(Debug, Clone)]
+pub enum ElementAtPoint {
+    Screen(Point),
+    Window(Point),
+}
+
+impl ElementAtPoint {
+    fn given(&self) -> &Point {
+        match self {
+            Self::Screen(point) | Self::Window(point) => point,
+        }
+    }
+
+    /// The screen point. The window's corner is read off the snapshot that
+    /// supplies the candidates, so a window that just moved shifts both.
+    fn on_screen(&self, result: &snapshot::SnapshotResult) -> Result<Point, AppError> {
+        let Self::Window(point) = self else {
+            return Ok(self.given().clone());
+        };
+        let window = result
+            .tree
+            .presentation
+            .bounds
+            .or_else(|| result.owner.window().and_then(|window| window.bounds))
+            .ok_or_else(|| {
+                AppError::invalid_input_with_suggestion(
+                    "The window reports no bounds, so a window point has no screen position",
+                    "Use --xy with screen coordinates.",
+                )
+            })?;
+        Ok(Point {
+            x: window.x + point.x,
+            y: window.y + point.y,
+        })
+    }
+}
+
 pub struct ElementAtArgs {
     pub app: Option<String>,
     pub window_id: Option<String>,
-    pub point: Point,
+    pub point: ElementAtPoint,
     pub max_depth: u8,
     pub timeout_ms: Option<u64>,
 }
@@ -48,7 +87,7 @@ pub fn execute(
     adapter: &dyn PlatformAdapter,
     context: &CommandContext,
 ) -> Result<Value, AppError> {
-    validate_point(&args.point)?;
+    validate_point(args.point.given())?;
     let opts = TreeOptions {
         max_depth: args.max_depth,
         include_bounds: true,
@@ -72,11 +111,12 @@ pub fn execute(
         deadline,
     )?;
     deadline.ensure_remaining()?;
-    let candidates = scan_candidates(&result.tree, &args.point, deadline)?;
+    let point = args.point.on_screen(&result)?;
+    let candidates = scan_candidates(&result.tree, &point, deadline)?;
     let chosen = settle(&candidates, |node| {
-        probe(adapter, &result, node, &args.point, deadline)
+        probe(adapter, &result, node, &point, deadline)
     })?;
-    Ok(response(&result, &args.point, &candidates, chosen))
+    Ok(response(&result, &point, &candidates, chosen))
 }
 
 /// Lands the candidate's ref and hit-tests it under the shared deadline. A probe

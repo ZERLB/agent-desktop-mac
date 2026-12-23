@@ -44,6 +44,10 @@ pub fn execute(args: ScreenshotArgs, adapter: &dyn PlatformAdapter) -> Result<Va
     let deadline = crate::Deadline::standard()?;
     let target = resolve_target(&args, adapter, deadline)?;
     let stale_frame = stale_frame_note(&target);
+    let window_bounds = match &target {
+        ScreenshotTarget::ExactWindow(window) => window.bounds,
+        _ => None,
+    };
     let buf = adapter.screenshot(target, deadline)?;
 
     let mut response = json!({
@@ -52,6 +56,9 @@ pub fn execute(args: ScreenshotArgs, adapter: &dyn PlatformAdapter) -> Result<Va
         "height": buf.height,
         "scale_factor": buf.scale_factor
     });
+    if let Some(bounds) = window_bounds.filter(|bounds| covers(&buf, bounds)) {
+        response["bounds"] = json!(bounds);
+    }
     if let Some(path) = args.output_path {
         crate::refs::write_user_file(&path, &buf.data)
             .map_err(|error| crate::refs::unwritable_output("the screenshot", &path, error))?;
@@ -63,6 +70,17 @@ pub fn execute(args: ScreenshotArgs, adapter: &dyn PlatformAdapter) -> Result<Va
         response["stale_frame"] = note;
     }
     Ok(response)
+}
+
+/// Whether the image shows exactly `bounds`, so image pixel (px, py) is point
+/// (px, py) divided by the scale from the window's top-left corner. A capture
+/// with a shadow, or of a window that changed size meanwhile, is not reported
+/// with bounds its pixels do not match.
+fn covers(image: &crate::ImageBuffer, bounds: &crate::Rect) -> bool {
+    let matches = |pixels: u32, points: f64| {
+        (f64::from(pixels) - points * image.scale_factor).abs() <= image.scale_factor.max(1.0)
+    };
+    matches(image.width, bounds.width) && matches(image.height, bounds.height)
 }
 
 /// A window that is not on screen keeps the last frame it drew, so a capture

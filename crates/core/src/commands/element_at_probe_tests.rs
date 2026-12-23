@@ -3,7 +3,7 @@ use std::sync::Mutex;
 use serde_json::{Value, json};
 
 use super::{
-    ElementAtArgs, execute,
+    ElementAtArgs, ElementAtPoint, execute,
     tests::{named, occluder, rect},
 };
 use crate::{
@@ -130,7 +130,7 @@ fn run_observations(
     let args = ElementAtArgs {
         app: Some("Fixture".into()),
         window_id: None,
-        point,
+        point: ElementAtPoint::Screen(point),
         max_depth: 50,
         timeout_ms: Some(timeout_ms),
     };
@@ -161,6 +161,39 @@ fn run_within(hit: Hit, timeout_ms: u64) -> (Result<Value, AppError>, Vec<String
 
 fn run(hit: Hit) -> (Result<Value, AppError>, Vec<String>) {
     run_within(hit, 5_000)
+}
+
+/// The window sits at (100, 50), so its point (30, 80) is the screen point
+/// (130, 130) the fixture's child holds.
+#[test]
+fn a_window_point_is_placed_by_the_corner_of_the_snapshot_window() {
+    let look = |x: f64, y: f64| {
+        let mut tree = fixture();
+        tree.presentation.bounds = Some(rect(x, y, 500.0, 400.0));
+        let _home = HomeGuard::new();
+        let adapter = StubAdapter {
+            observed: Mutex::new(vec![Observation::Tree(Box::new(tree))]),
+            hit: |_| Ok(HitTestResult::ReachesTarget),
+            tested: Mutex::new(Vec::new()),
+            delay_ms: 0,
+        };
+        let args = ElementAtArgs {
+            app: Some("Fixture".into()),
+            window_id: None,
+            point: ElementAtPoint::Window(Point { x: 30.0, y: 80.0 }),
+            max_depth: 50,
+            timeout_ms: Some(5_000),
+        };
+        execute(args, &adapter, &CommandContext::default()).expect("element-at succeeds")
+    };
+
+    let found = look(100.0, 50.0);
+    assert_eq!(found["point"], json!({"x": 130.0, "y": 130.0}));
+    assert_eq!(found["hit"], "reaches_target");
+    assert_eq!(found["match"]["name"], "Inner");
+    let moved = look(700.0, 50.0);
+    assert_eq!(moved["point"], json!({"x": 730.0, "y": 130.0}));
+    assert_eq!(moved["match"]["name"], "Fixture");
 }
 
 #[test]

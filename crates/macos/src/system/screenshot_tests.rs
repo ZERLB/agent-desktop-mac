@@ -58,12 +58,12 @@ fn display_argv_uses_one_based_display_selector_without_a_rect() {
 }
 
 #[test]
-fn window_argv_keeps_the_requested_cg_window_number() {
+fn window_argv_names_the_window_and_leaves_its_shadow_out() {
     let args = window_args(314, Path::new("/tmp/capture.png"));
 
     assert_eq!(
         args,
-        ["-x", "-t", "png", "-l", "314", "/tmp/capture.png"].map(OsString::from)
+        ["-x", "-t", "png", "-o", "-l", "314", "/tmp/capture.png"].map(OsString::from)
     );
 }
 

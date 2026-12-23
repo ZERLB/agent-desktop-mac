@@ -57,6 +57,7 @@ mod imp {
 
     pub(super) fn window_args(window_id: u32, output: &Path) -> Vec<OsString> {
         let mut args = base_args();
+        args.push(OsString::from("-o"));
         args.push(OsString::from("-l"));
         args.push(OsString::from(window_id.to_string()));
         args.push(output.as_os_str().to_owned());
@@ -89,24 +90,12 @@ mod imp {
         Ok(captured)
     }
 
+    /// Captures the window without the shadow macOS draws around it, so image
+    /// pixels map onto the window's bounds and a point read off the image is a
+    /// point of the window.
     pub fn capture_window(
         window: &WindowInfo,
         deadline: Deadline,
-    ) -> Result<ImageBuffer, AdapterError> {
-        capture_window_options(window, deadline, false)
-    }
-
-    pub fn capture_window_frame(
-        window: &WindowInfo,
-        deadline: Deadline,
-    ) -> Result<ImageBuffer, AdapterError> {
-        capture_window_options(window, deadline, true)
-    }
-
-    fn capture_window_options(
-        window: &WindowInfo,
-        deadline: Deadline,
-        omit_shadow: bool,
     ) -> Result<ImageBuffer, AdapterError> {
         if window.process_instance.is_none() {
             return Err(AdapterError::new(
@@ -120,14 +109,8 @@ mod imp {
         let window_id = parse_window_id(&verified.id)?;
         let scale = crate::system::display::scale_for_bounds(verified.bounds, deadline)?;
         deadline.ensure_remaining()?;
-        let captured = capture(scale, deadline, |path| {
-            let mut args = window_args(window_id, path);
-            if omit_shadow {
-                args.insert(0, OsString::from("-o"));
-            }
-            Ok(args)
-        })
-        .map_err(|error| {
+        let argv = |path: &Path| Ok(window_args(window_id, path));
+        let captured = capture(scale, deadline, argv).map_err(|error| {
             let off_space =
                 !crate::system::window::window_spaces::on_another_space(&[i64::from(window_id)])
                     .is_empty();
@@ -348,10 +331,6 @@ mod imp {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
-pub(crate) use imp::capture_window as capture_window_frame;
-#[cfg(target_os = "macos")]
-pub(crate) use imp::capture_window_frame;
 pub(crate) use imp::{capture_display, capture_screen, capture_window};
 
 #[cfg(all(test, target_os = "macos"))]

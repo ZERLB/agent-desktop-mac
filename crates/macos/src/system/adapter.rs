@@ -276,7 +276,7 @@ impl SystemOps for MacOSAdapter {
         window: &WindowInfo,
         deadline: Deadline,
     ) -> Result<ImageBuffer, AdapterError> {
-        crate::system::screenshot::capture_window_frame(window, deadline)
+        crate::system::screenshot::capture_window(window, deadline)
     }
 
     fn focused_window(&self, deadline: Deadline) -> Result<Option<WindowInfo>, AdapterError> {

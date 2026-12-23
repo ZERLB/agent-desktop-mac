@@ -107,7 +107,8 @@ fn invalid_ref_args_are_rejected_before_permission_preflight() {
 fn invalid_element_at_point_is_rejected_before_permission_preflight() {
     let command = Commands::ElementAt(crate::cli_args::element_at::ElementAtArgs {
         scope: WindowScope::default(),
-        xy: "bad".into(),
+        xy: Some("bad".into()),
+        window_xy: None,
         max_depth: 10,
         timeout_ms: None,
     });
