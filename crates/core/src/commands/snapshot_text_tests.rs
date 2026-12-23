@@ -17,8 +17,10 @@ fn text_args() -> SnapshotArgs {
         root_ref: None,
         timeout_ms: None,
         force_electron_a11y: false,
+        diff_from: None,
         since: None,
         text: true,
+        relations: false,
     }
 }
 

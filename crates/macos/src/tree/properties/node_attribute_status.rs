@@ -27,10 +27,11 @@ pub(crate) const VERTICAL_SCROLLBAR: usize = 20;
 pub(crate) const HORIZONTAL_SCROLLBAR: usize = 21;
 pub(crate) const SUBROLE: usize = 22;
 pub(crate) const INVALID: usize = 23;
-pub(crate) const ERROR_MESSAGE_ELEMENTS: usize = 24;
-pub(crate) const LINKED_UI_ELEMENTS: usize = 25;
-const READONLY_PROBE: usize = 26;
-const ATTRIBUTE_COUNT: usize = 24;
+pub(crate) const CUSTOM_CONTENT: usize = 24;
+pub(crate) const ERROR_MESSAGE_ELEMENTS: usize = 25;
+pub(crate) const LINKED_UI_ELEMENTS: usize = 26;
+const READONLY_PROBE: usize = 27;
+const ATTRIBUTE_COUNT: usize = 25;
 
 const ROLE_MASK: u32 = bit(ROLE) | bit(SUBROLE);
 const STATE_MASK: u32 = ROLE_MASK
@@ -57,6 +58,13 @@ pub(crate) struct NodeAttributeStatus {
 impl NodeAttributeStatus {
     pub(crate) fn record_slot_error(&mut self, index: usize, error: i32) {
         self.record_error(bit(index), error);
+    }
+
+    /// Whether the description published apart from the name sources could not
+    /// be read. It is kept apart from `DESCRIPTION`, which is a name source, so
+    /// an unread `AXCustomContent` never makes a name unknown.
+    pub(crate) fn described_by_unknown(&self) -> bool {
+        self.field_unknown(CUSTOM_CONTENT)
     }
 
     pub(crate) fn record_native_slot_error(&mut self, index: usize, error: i32) {
@@ -221,6 +229,18 @@ mod tests {
             assert_eq!(status.cannot_complete, error == kAXErrorCannotComplete);
             assert_eq!(status.invalid_element, error == kAXErrorInvalidUIElement);
             assert_eq!(status.api_disabled, error == kAXErrorAPIDisabled);
+        }
+    }
+
+    #[test]
+    fn an_unread_custom_content_slot_leaves_the_name_sources_known() {
+        let mut status = NodeAttributeStatus::default();
+        status.record_native_slot_error(CUSTOM_CONTENT, kAXErrorCannotComplete);
+
+        assert!(status.described_by_unknown());
+        assert!(status.cannot_complete);
+        for index in [TITLE, DESCRIPTION, LABEL, PLACEHOLDER, TITLE_ELEMENT] {
+            assert!(!status.field_unknown(index));
         }
     }
 

@@ -15,8 +15,8 @@ mod imp {
     };
 
     #[cfg(test)]
-    pub(crate) const NODE_ATTRIBUTE_COUNT: u64 = 24;
-    const TOTAL_ATTRIBUTE_COUNT: usize = 26;
+    pub(crate) const NODE_ATTRIBUTE_COUNT: u64 = 25;
+    const TOTAL_ATTRIBUTE_COUNT: usize = 27;
     const NAMES: [&str; TOTAL_ATTRIBUTE_COUNT] = [
         kAXRoleAttribute,
         kAXTitleAttribute,
@@ -42,6 +42,7 @@ mod imp {
         "AXHorizontalScrollBar",
         kAXSubroleAttribute,
         "AXInvalid",
+        "AXCustomContent",
         "AXErrorMessageElements",
         "AXLinkedUIElements",
     ];
@@ -101,16 +102,19 @@ mod imp {
 
     pub(crate) fn attribute_mask(requirements: EvidenceRequirements) -> u32 {
         use crate::tree::properties::node_attribute_status::{
-            AX_DOM_IDENTIFIER, AX_IDENTIFIER, BUSY, DESCRIPTION, DISCLOSING, ENABLED, EXPANDED,
-            FOCUSED, HIDDEN, HORIZONTAL_SCROLLBAR, INVALID, LABEL, MODAL, PLACEHOLDER, POSITION,
-            REQUIRED, ROLE, SELECTED, SIZE, SUBROLE, TITLE, TITLE_ELEMENT, VALUE,
-            VERTICAL_SCROLLBAR, attribute_bit,
+            AX_DOM_IDENTIFIER, AX_IDENTIFIER, BUSY, CUSTOM_CONTENT, DESCRIPTION, DISCLOSING,
+            ENABLED, EXPANDED, FOCUSED, HIDDEN, HORIZONTAL_SCROLLBAR, INVALID, LABEL, MODAL,
+            PLACEHOLDER, POSITION, REQUIRED, ROLE, SELECTED, SIZE, SUBROLE, TITLE, TITLE_ELEMENT,
+            VALUE, VERTICAL_SCROLLBAR, attribute_bit,
         };
         let mut mask = attribute_bit(ROLE) | attribute_bit(SUBROLE);
         if requirements.name || requirements.description {
             for index in [TITLE, DESCRIPTION, VALUE, LABEL, PLACEHOLDER, TITLE_ELEMENT] {
                 mask |= attribute_bit(index);
             }
+        }
+        if requirements.description {
+            mask |= attribute_bit(CUSTOM_CONTENT);
         }
         if requirements.value {
             mask |= attribute_bit(VALUE);

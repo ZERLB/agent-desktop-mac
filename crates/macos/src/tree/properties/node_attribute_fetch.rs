@@ -7,14 +7,14 @@ mod imp {
             ax_element::AXElement,
             element_bounds::rect_from_parts,
             properties::{
-                ax_value,
+                ax_value, custom_content,
                 node_attr_states::NodeAttrStates,
                 node_attribute_decode,
                 node_attribute_names::copy_node_attribute_values,
                 node_attribute_read::NodeAttributeRead,
                 node_attribute_status::{
-                    AX_DOM_IDENTIFIER, AX_IDENTIFIER, HORIZONTAL_SCROLLBAR, INVALID, LABEL,
-                    NodeAttributeStatus, ROLE, SUBROLE, VALUE, VERTICAL_SCROLLBAR,
+                    AX_DOM_IDENTIFIER, AX_IDENTIFIER, CUSTOM_CONTENT, HORIZONTAL_SCROLLBAR,
+                    INVALID, LABEL, NodeAttributeStatus, ROLE, SUBROLE, VALUE, VERTICAL_SCROLLBAR,
                 },
                 node_attrs::{parse_bool_attr, parse_enabled},
                 node_control_states::NodeControlStates,
@@ -44,7 +44,7 @@ mod imp {
         );
         let mut requested_count = u64::from(mask.count_ones());
         if crate::tree::locator_deadline::remaining(deadline).is_err() {
-            return failed_node_attribute_read(kAXErrorCannotComplete, requested_count, true, 1);
+            return NodeAttributeRead::failed(kAXErrorCannotComplete, requested_count, true, 1);
         }
         let (batch_error, batch_result) = copy_node_attribute_values(element, mask, deadline);
         if batch_error != kAXErrorSuccess || batch_result.is_null() {
@@ -56,13 +56,13 @@ mod imp {
             } else {
                 batch_error
             };
-            return failed_node_attribute_read(err, requested_count, false, 1);
+            return NodeAttributeRead::failed(err, requested_count, false, 1);
         }
         let Some(attributes) = created_cf_array(batch_result) else {
-            return failed_node_attribute_read(kAXErrorFailure, requested_count, false, 1);
+            return NodeAttributeRead::failed(kAXErrorFailure, requested_count, false, 1);
         };
         if attributes.len() as u64 != requested_count {
-            return failed_node_attribute_read(kAXErrorFailure, requested_count, false, 1);
+            return NodeAttributeRead::failed(kAXErrorFailure, requested_count, false, 1);
         }
         let mut batch_reads = 1;
         let mut fallback_reads = 0;
@@ -75,6 +75,7 @@ mod imp {
         let mut horizontal_bar = None;
         let mut subrole = None;
         let (mut invalid, mut raw_relations) = (None, RawNodeRelations::default());
+        let mut described_by = None;
         let mut status = NodeAttributeStatus::default();
         let mut deadline_exhausted = false;
         for (index, item) in crate::tree::properties::node_attribute_names::requested_indices(mask)
@@ -155,6 +156,7 @@ mod imp {
                     Some(value) => invalid = Some(value),
                     None => status.record_slot_error(index, kAXErrorFailure),
                 },
+                CUSTOM_CONTENT => described_by = custom_content::described_by(&item),
                 _ => {}
             }
         }
@@ -260,6 +262,7 @@ mod imp {
                     placeholder: get(16),
                     description: get(2),
                 },
+                described_by,
                 role,
                 subrole,
                 value,
@@ -331,32 +334,6 @@ mod imp {
             });
         }
         Ok(unsafe { CFType::wrap_under_create_rule(value) })
-    }
-
-    fn failed_node_attribute_read(
-        error: i32,
-        requested_count: u64,
-        deadline_exhausted: bool,
-        batch_reads: u64,
-    ) -> NodeAttributeRead {
-        let mut status = NodeAttributeStatus::default();
-        status.record_batch_error(error);
-        NodeAttributeRead {
-            attrs: NodeAttrs::default(),
-            identifiers: NodeIdentifiers::from_fields(
-                agent_desktop_core::LocatorField::Unknown,
-                agent_desktop_core::LocatorField::Unknown,
-            ),
-            metrics: crate::tree::properties::node_attribute_metrics::NodeAttributeMetrics {
-                batch_reads,
-                requested_count,
-                fallback_reads: 0,
-                settable_reads: 0,
-                deadline_exhausted,
-            },
-            status,
-            relations: RawNodeRelations::default(),
-        }
     }
 
     fn title_ui_element_text(

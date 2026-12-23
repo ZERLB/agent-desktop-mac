@@ -326,7 +326,9 @@ mod relation_policy_tests {
                 root_ref: None,
                 timeout_ms: None,
                 force_electron_a11y: false,
+                diff_from: None,
                 since: None,
+                text: false,
                 relations,
             };
             let _ = crate::commands::snapshot::execute(snap, &snap_adapter, &ctx);

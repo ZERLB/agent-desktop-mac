@@ -159,11 +159,13 @@ fn text_snapshot_with_since_is_rejected_before_permission_preflight() {
             interactive_only: false,
             compact: false,
             skeleton: false,
+            relations: false,
         },
         surface: crate::cli_args::Surface::Window,
         root: None,
         timeout_ms: None,
         force_electron_a11y: false,
+        diff: None,
         since: Some("s8f3k2p9".into()),
         text: true,
     });
