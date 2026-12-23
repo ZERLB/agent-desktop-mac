@@ -5,9 +5,12 @@ use crate::{
     context::CommandContext,
     refs::validate_ref_id,
     snapshot,
-    snapshot::snapshot_ref,
+    snapshot::{
+        presentation::{PresentationTiming, SnapshotDelta, SnapshotFormat, SnapshotPresentation},
+        snapshot_ref,
+    },
 };
-use serde_json::{Value, json};
+use serde_json::Value;
 
 pub struct SnapshotArgs {
     pub app: Option<String>,
@@ -34,6 +37,8 @@ pub struct SnapshotArgs {
     pub diff_from: Option<String>,
     /// Report only what changed since this snapshot of the same target.
     pub since: Option<String>,
+    /// Return the tree as an indented text outline with refs instead of JSON.
+    pub text: bool,
 }
 
 fn tree_options(args: &SnapshotArgs) -> crate::adapter::TreeOptions {
@@ -92,20 +97,24 @@ pub fn execute(
             ));
         }
     }
+    SnapshotFormat::from_text_flag(args.text).validate_delta(args.since.is_some())?;
 
     adapter.check_surface_support(args.surface)?;
 
     let opts = tree_options(&args);
 
     if let Some(root) = args.root_ref {
-        return format_result(snapshot_ref::run_from_ref_with_context(
+        let mut presentation =
+            SnapshotPresentation::request(SnapshotFormat::from_text_flag(args.text), None)?;
+        let result = snapshot_ref::run_from_ref_with_context(
             adapter,
             &opts,
             &root,
             context,
             args.timeout_ms
                 .unwrap_or(snapshot::DEFAULT_SNAPSHOT_TIMEOUT_MS),
-        )?);
+        )?;
+        return presentation.on_snapshot(&result, PresentationTiming::default());
     }
 
     let window_surface = args.surface == SnapshotSurface::Window;
@@ -127,6 +136,7 @@ pub fn execute(
                     .or(sticky.map(|affinity| affinity.window_id)),
                 opts,
                 timeout_ms: wait.timeout_ms,
+                text: args.text,
             },
             adapter,
             context,
@@ -141,6 +151,12 @@ pub fn execute(
             snapshot::since::Baseline::load(&store, since)
         })
         .transpose()?;
+    let mut presentation = SnapshotPresentation::request(
+        SnapshotFormat::from_text_flag(args.text),
+        baseline
+            .as_ref()
+            .map(|baseline| baseline as &dyn SnapshotDelta),
+    )?;
     let take = |window_id: Option<&str>| {
         snapshot::run_with_context(
             adapter,
@@ -172,10 +188,7 @@ pub fn execute(
     let affinity_note = remember_window(&result, &args, kept.as_ref(), context);
 
     let diff = compare_with_baseline(&result, &opts, args.diff_from.as_deref(), context)?;
-    let mut body = snapshot_body(&result, None, None, baseline.is_none())?;
-    if let Some(baseline) = &baseline {
-        baseline.apply(&result, &mut body);
-    }
+    let mut body = presentation.on_snapshot(&result, PresentationTiming::default())?;
     if let Some(diff) = diff {
         body["diff"] = diff;
     }
@@ -257,59 +270,6 @@ fn compare_with_baseline(
         .transpose()
 }
 
-fn format_result(result: snapshot::SnapshotResult) -> Result<Value, AppError> {
-    format_snapshot_fields(&result, None, None)
-}
-
-pub(crate) fn format_snapshot_fields(
-    result: &snapshot::SnapshotResult,
-    elapsed_ms: Option<u128>,
-    matched_selector: Option<&str>,
-) -> Result<Value, AppError> {
-    snapshot_body(result, elapsed_ms, matched_selector, true)
-}
-
-/// The snapshot envelope; `with_tree` is false when the caller replaces the
-/// tree with a delta, so the full tree is never serialized.
-fn snapshot_body(
-    result: &snapshot::SnapshotResult,
-    elapsed_ms: Option<u128>,
-    matched_selector: Option<&str>,
-    with_tree: bool,
-) -> Result<Value, AppError> {
-    let ref_count = result.refmap.len();
-
-    tracing::debug!(refs = ref_count, "tree: snapshot complete");
-
-    let mut body = json!({
-        "app": result.owner.app_name(),
-        "ref_count": ref_count,
-        "snapshot_id": result.snapshot_id,
-        "complete": result.complete && result.identity_unproven.is_none(),
-    });
-    if with_tree {
-        body["tree"] = serde_json::to_value(&result.tree)?;
-    }
-    if let Some(window) = result.owner.window() {
-        body["window"] = json!({ "id": window.id, "title": window.title });
-    }
-    if !result.complete {
-        body["truncated"] = json!(true);
-        body["nodes_observed"] = json!(result.nodes_observed);
-    }
-    if let Some(reason) = &result.identity_unproven {
-        body["identity_unproven"] = json!(true);
-        body["identity_unproven_reason"] = json!(reason);
-    }
-    if let Some(ms) = elapsed_ms {
-        body["elapsed_ms"] = json!(ms);
-    }
-    if let Some(selector) = matched_selector {
-        body["matched_selector"] = json!(selector);
-    }
-    Ok(body)
-}
-
 #[cfg(test)]
 #[path = "snapshot_tests.rs"]
 mod tests;
@@ -321,3 +281,7 @@ mod covered_tests;
 #[cfg(test)]
 #[path = "snapshot_since_tests.rs"]
 mod since_tests;
+
+#[cfg(test)]
+#[path = "snapshot_text_tests.rs"]
+mod text_tests;

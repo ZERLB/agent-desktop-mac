@@ -284,12 +284,14 @@ pub(crate) fn emit_snapshot_saved(
 pub(crate) mod drill_retry;
 pub(crate) mod grid_collapse;
 pub mod hints;
+pub mod presentation;
 pub(crate) mod ref_owner_observation;
 pub(crate) mod since;
 pub(crate) mod snapshot_owner;
 pub(crate) mod snapshot_ref;
 pub mod snapshot_surface;
 pub(crate) mod surface_target;
+pub mod text;
 pub(crate) use surface_target::{resolve_window, resolve_window_for_surface};
 #[cfg(test)]
 #[path = "snapshot_tests.rs"]

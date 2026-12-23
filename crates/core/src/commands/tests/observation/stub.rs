@@ -237,6 +237,7 @@ pub(super) fn snapshot_args() -> SnapshotArgs {
         force_electron_a11y: false,
         diff_from: None,
         since: None,
+        text: false,
     }
 }
 

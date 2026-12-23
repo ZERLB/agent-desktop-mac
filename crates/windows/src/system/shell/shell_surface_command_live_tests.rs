@@ -91,6 +91,7 @@ fn snapshot_command(kind: SnapshotSurface) -> serde_json::Value {
             force_electron_a11y: false,
             diff_from: None,
             since: None,
+            text: false,
         },
         &adapter,
         &context,

@@ -39,6 +39,7 @@ fn snapshot_args(surface: SnapshotSurface) -> agent_desktop_core::commands::snap
         force_electron_a11y: false,
         diff_from: None,
         since: None,
+        text: false,
     }
 }
 

@@ -224,6 +224,8 @@ pub(crate) fn validate_args(cmd: &Commands) -> Result<(), AppError> {
                 }
                 validate_ref_id(root)?;
             }
+            agent_desktop_core::snapshot::presentation::SnapshotFormat::from_text_flag(args.text)
+                .validate_delta(args.since.is_some())?;
         }
         Commands::Get(args) => {
             validate_ref_id(&args.ref_id)?;

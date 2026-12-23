@@ -109,6 +109,7 @@ pub unsafe extern "C" fn ad_snapshot(
             force_electron_a11y: false,
             diff_from: None,
             since: None,
+            text: false,
         };
 
         let scope = crate::commands::command_scope!(context, "snapshot");

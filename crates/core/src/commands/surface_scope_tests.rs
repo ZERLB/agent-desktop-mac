@@ -46,6 +46,7 @@ fn supported_surface_requests_do_not_discover_unrelated_capabilities() {
             force_electron_a11y: false,
             diff_from: None,
             since: None,
+            text: false,
         },
         &ScopedSurface,
         &context,

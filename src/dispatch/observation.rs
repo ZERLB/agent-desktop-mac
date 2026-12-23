@@ -33,6 +33,7 @@ pub(super) fn snapshot(
             force_electron_a11y: args.force_electron_a11y,
             diff_from: args.diff,
             since: args.since,
+            text: args.text,
         },
         adapter,
         context,
