@@ -120,10 +120,7 @@ fn invalid_element_at_point_is_rejected_before_permission_preflight() {
 #[test]
 fn invalid_snapshot_root_is_rejected_before_permission_preflight() {
     let command = Commands::Snapshot(SnapshotArgs {
-        scope: WindowScope {
-            app: None,
-            window_id: None,
-        },
+        scope: WindowScope::default(),
         tree: SnapshotTreeArgs {
             max_depth: 10,
             include_bounds: false,
@@ -149,10 +146,7 @@ fn invalid_snapshot_root_is_rejected_before_permission_preflight() {
 #[test]
 fn text_snapshot_with_since_is_rejected_before_permission_preflight() {
     let command = Commands::Snapshot(SnapshotArgs {
-        scope: WindowScope {
-            app: None,
-            window_id: None,
-        },
+        scope: WindowScope::default(),
         tree: SnapshotTreeArgs {
             max_depth: 10,
             include_bounds: false,

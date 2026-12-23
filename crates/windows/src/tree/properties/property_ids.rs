@@ -114,12 +114,8 @@ impl TreeProperty {
     /// it at 1.07x-1.08x on the in-process proxy and 0.99x-1.03x on the
     /// out-of-process provider, so the sub-1.0 readings are a dev-box artifact
     /// rather than a property of the design. Its run-to-run spread is also far
-    /// worse - 1.6x between its own fastest and slowest repeat against 1.07x
-    /// to 1.35x for the flat set - so a single `min` sample can read 0.70x
-    /// while the median of those same seven repeats reads 1.08x. Nothing
-    /// approached what would offset the group it targets, because the expense
-    /// sits in the identity and naming properties **every** node needs and no
-    /// gate can exclude.
+    /// worse, 1.6x against 1.07x to 1.35x, because the expense sits in the
+    /// identity and naming properties **every** node needs.
     ///
     /// What settles it is not the timing but the shape: the split trades a
     /// bounded per-node prefetch for a round trip per pattern-bearing node -
@@ -398,10 +394,7 @@ pub use imp::uia_property;
 #[path = "property_ids_tests.rs"]
 mod tests;
 
-/// Split from `property_ids_tests.rs`: this module owns the identity gates -
-/// that every variant is listed, that no two share a structured-error name,
-/// and that no two resolve to the same automation constant - which need the
-/// whole-enum list the other module does not carry.
+/// The identity gates over the whole-enum list.
 #[cfg(test)]
 #[path = "property_ids_identity_tests.rs"]
 mod identity_tests;

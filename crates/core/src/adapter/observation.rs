@@ -6,9 +6,7 @@ use crate::{
     locator::live_locator::{ObservationRequest, ObservationRoot, ObservedTree},
     refs::RefEntry,
     system::window_filter::WindowFilter,
-    tree::element_state::ElementState,
-    tree::text_style::TextStyleRead,
-    tree::tree_options::TreeOptions,
+    tree::{element_state::ElementState, text_style::TextStyleRead, tree_options::TreeOptions},
 };
 
 pub trait ObservationOps: Send + Sync {
@@ -34,11 +32,6 @@ pub trait ObservationOps: Send + Sync {
     /// Whether one window in front covers `window` completely, which makes a
     /// web runtime stop publishing its page. `None` when unknown.
     fn window_is_covered(&self, _window: &WindowInfo) -> Option<bool> {
-        None
-    }
-
-    /// Where a completely covered web window can show a strip of itself.
-    fn peek_position(&self, _window: &WindowInfo) -> Option<crate::Point> {
         None
     }
 

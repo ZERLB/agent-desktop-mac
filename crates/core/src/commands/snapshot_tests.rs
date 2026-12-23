@@ -386,8 +386,7 @@ fn an_unproven_capture_is_flagged_in_the_payload() {
         panic!("expected a window owner");
     };
     window.id.clear();
-    let cleared = present_json(&result);
-    assert!(cleared.get("window").is_none());
+    assert!(present_json(&result).get("window").is_none());
 
     result.identity_unproven = Some("the whole-window read was cut short".into());
     let unproven = present_json(&result);

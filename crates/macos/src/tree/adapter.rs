@@ -22,10 +22,6 @@ impl ObservationOps for MacOSAdapter {
         )
     }
 
-    fn peek_position(&self, window: &WindowInfo) -> Option<agent_desktop_core::Point> {
-        crate::system::window::window_peek::peek_position(window)
-    }
-
     fn is_nonspatial_target_with_deadline(
         &self,
         handle: &NativeHandle,

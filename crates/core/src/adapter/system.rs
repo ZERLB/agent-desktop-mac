@@ -321,6 +321,11 @@ pub trait SystemOps: Send + Sync {
         Err(AdapterError::not_supported("give_back"))
     }
 
+    /// Where a completely covered web window can show a strip of itself.
+    fn peek_position(&self, _window: &WindowInfo) -> Option<crate::Point> {
+        None
+    }
+
     fn window_op(
         &self,
         _win: &WindowInfo,

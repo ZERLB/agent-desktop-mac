@@ -161,6 +161,8 @@ pub(crate) fn submit_effect(
     let _ = send(adapter, context, instruction);
 }
 
+/// Presents the start of a drag. That frame lands where the cursor already is, so it needs only
+/// the arrival floor, not the travel-sized budget, which a long glide before it may have spent.
 pub(crate) fn submit_drag(
     adapter: &dyn PlatformAdapter,
     context: &CommandContext,
@@ -168,8 +170,6 @@ pub(crate) fn submit_drag(
     destination: Point,
     lease: &crate::InteractionLease,
 ) -> bool {
-    // The drag-start frame lands where the cursor already is, so it needs only the arrival floor,
-    // not the travel-sized budget, which a long glide before it may already have spent.
     let Some(_scope) = travel_scope(lease, crate::CURSOR_ARRIVAL_TIMEOUT_MS) else {
         return false;
     };

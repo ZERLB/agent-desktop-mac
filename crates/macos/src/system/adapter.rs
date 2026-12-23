@@ -14,6 +14,10 @@ use crate::system::app::close_outcome::CloseOutcome;
 pub(crate) mod tcp_listener;
 
 impl SystemOps for MacOSAdapter {
+    fn peek_position(&self, window: &WindowInfo) -> Option<agent_desktop_core::Point> {
+        crate::system::window::window_peek::peek_position(window)
+    }
+
     fn update_cursor_overlay(
         &self,
         control: &agent_desktop_core::CursorOverlayControl,
