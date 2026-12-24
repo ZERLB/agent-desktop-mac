@@ -82,7 +82,7 @@ main() {
         install -m 755 "$work/programs/$program" "$folder/.$program.new"
         mv -f "$folder/.$program.new" "$folder/$program"
     done
-    echo "Installed in $folder: $("$folder/agent-desktop" version)"
+    echo "Installed $("$folder/agent-desktop" --version) in $folder"
     say_where_it_is "$folder"
 }
 

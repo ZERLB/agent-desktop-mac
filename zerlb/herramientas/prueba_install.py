@@ -11,6 +11,7 @@ import functools
 import http.server
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -61,6 +62,7 @@ def main():
         destino = casa / ".local/bin"
         corre = subprocess.run([destino / "agent-desktop", "version"], capture_output=True, text=True).stdout if r.returncode == 0 else ""
         paso("instala en ~/.local/bin y corre", '"ok":true' in corre, r.stderr.strip())
+        paso("dice qué versión quedó y dónde", re.search(rf"^Installed agent-desktop \d+\.\d+\.\d+ in {re.escape(str(destino))}$", r.stdout, re.M))
         paso("quedan sólo los dos programas", destino.is_dir() and sorted(os.listdir(destino)) == PROGRAMAS)
         paso("dice cómo seguir", "permissions --guide" in r.stdout and "PATH" in r.stdout)
 
