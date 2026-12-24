@@ -17,7 +17,8 @@ Cada arreglo salió de una prueba real en una Mac con macOS 26 en español, y ti
 | Centro de notificaciones en una Mac que no está en inglés | `list-notifications --headed` y `dismiss-notification` buscaban el reloj de la barra de menú por su nombre en inglés, «Clock», y fallaban con el error -1719 de System Events | Se busca por su identificador, `com.apple.menuextra.clock`, igual en todos los idiomas |
 | Descartar notificaciones en macOS 26 | El botón de cerrar ahora es una acción interna con nombre en el idioma del sistema («Cerrar»); fallaban los cuatro métodos | Se usa esa acción, reconociendo «Close», «Cerrar», «Fermer» y otros, y nunca «Borrar todo» |
 | `minimize` y `restore` | Respondían `TIMEOUT` aunque la ventana sí se minimizaba, porque leían el estado en plena animación | La lectura «ocupado» se repite hasta el límite de tiempo |
-| `select` en una página web | En Chrome, Edge y Electron abría el menú del clic derecho, esperaba 5 s y lo dejaba abierto. En las listas que dibuja la página, a veces escribía el texto en el campo y respondía «entregado» sin haber elegido nada (3 de 7 clases de lista) | La lista se abre como la página lo espera (con el foco, con un clic o al escribir) y se elige la opción. Si la lista no la ofrece, responde `option_not_offered`; un menú que quede abierto se cierra |
+| `select` en una página web | En Chrome, Edge y Electron abría el menú del clic derecho, esperaba 5 s y lo dejaba abierto. En las listas que dibuja la página, a veces escribía el texto en el campo y respondía «entregado» sin haber elegido nada (3 de 7 clases de lista) | La lista se abre como la página lo espera (con el foco, con un clic o al escribir) y se elige la opción. Si la lista no la ofrece, responde `option_not_offered` con los nombres de las que sí tiene (`option_names`) |
+| `select` en una lista nativa (`<select>`) con una opción que no existe | En Chrome esperaba 5 s, respondía `TIMEOUT` y dejaba el menú abierto encima de todas las ventanas. Chromium publica esa lista dos veces, dentro de la página y en la pantalla, y se cerraba la que no era | Se lee y se cierra la que está en la pantalla: en unos 2 s responde `option_not_offered` con las opciones que sí hay, y el menú queda cerrado |
 | `type` y `set-value` en una página web | Safari y Chrome aceptaban el texto y lo borraban; el campo quedaba vacío | El campo se enfoca dentro de su app (sin pasarla al frente) y, si hace falta, el texto se mete en la posición del cursor |
 | `type` en editores web (chats, documentos) | En Edge, Chrome y Safari, un editor `contenteditable` como los de los chats web o el cuerpo de un documento no recibía el texto: `type` decía «entregado» y la página no se enteraba, o lo borraba al instante (en el uso real, `ACTION_FAILED`) | El texto llega como teclas dirigidas sólo al proceso de esa app, sin pasarla al frente ni mover el puntero, de una en una: Chromium descarta en segundo plano las teclas que traen más de un carácter. Cada salto de línea va como Shift+Enter, así que en un chat agrega una línea en vez de enviar; para enviar, `press --app App return` |
 | Referencias escritas en zsh | `"@$SNAP:e5"` llegaba como `@5`, porque zsh lee `:e` como modificador de la variable, y el error sólo pedía la forma completa | El error explica la causa y da la forma con llaves, `"@${SNAP}:e5"`; la guía para agentes también lo dice |
@@ -34,6 +35,7 @@ Cada arreglo salió de una prueba real en una Mac con macOS 26 en español, y ti
 | Referencia mal formada | `click "$REF"` con la variable vacía (porque el `find` o el `jq` que la llenaba no encontró nada), `click "Guardar"` (el nombre del botón en vez de su referencia), una referencia sin su `@`, dos referencias en el mismo valor o una con un salto de línea al final recibían todas la misma explicación de cómo se escribe una referencia | El error dice qué tiene mal y cómo pasarla: que la variable quedó vacía y hay que revisar el paso que la llenaba, que primero se busque el elemento con `find`, la referencia ya con su `@`, una sola de las referencias o la referencia sin espacios |
 | Páginas largas: `snapshot` | Si leer la página tomaba más que el plazo (3 s), `snapshot` respondía `TIMEOUT` y tiraba lo ya leído | Entrega la parte leída con `complete:false`, como dice su contrato. En una página de 12.000 líneas: de nada a unos 7.000 elementos en 3 s |
 | Listas muy largas: `find` | De cada lista sólo se leían 4.096 elementos; lo que estaba después no se encontraba, ni con más tiempo | Se leen hasta 16.384. El botón al final de 12.000 líneas aparece en unos 9 s con `--timeout-ms 20000` |
+| Páginas con miles de enlaces: `snapshot` | Las referencias de una lectura caben en 1 MB. Si la página tenía más, `snapshot` respondía `TREE_TOO_LARGE` y no entregaba nada | Entrega en orden la parte que cabe (unos 1.900 enlaces), con referencias que sirven, `complete:false` y `data.ref_limit`, que dice cuántas quedaron fuera y cómo llegar a ellas |
 | `wait --text` en páginas con miles de enlaces | El texto aparecía, pero la orden fallaba al guardar las referencias de toda la página | Responde con el texto encontrado y guarda sólo su referencia |
 | Tablas de páginas web | El navegador publica cada celda dos veces, por renglón y por columna: cada botón salía repetido, la lectura pesaba el doble, `find` respondía `STALE_REF` con un botón dentro de un renglón y una tabla de 300 renglones no se podía leer (`TREE_TOO_LARGE`) | Cada celda sale una vez, dentro de su renglón, y `find` da un botón por renglón. La tabla de 100 renglones: de 235.000 a 114.000 letras y de 0,7 a 0,4 s |
 | Botón «Copiar» de una página en segundo plano | El navegador niega el portapapeles a una página sin foco: el clic respondía bien y no se copiaba nada | La app se mantiene despierta durante el clic en los botones de copiar |
@@ -42,7 +44,7 @@ Cada arreglo salió de una prueba real en una Mac con macOS 26 en español, y ti
 | De la imagen al elemento | La captura de una ventana traía la sombra, así que un punto de la imagen no era el de la ventana | La captura mide lo mismo que la ventana y trae sus medidas; `element-at --window-xy X,Y` da la referencia de lo que hay en ese punto |
 | Guardar con una ruta que empieza en `../` | La ruta se rechazaba | Se acepta |
 
-**Propuestas al original.** Lo que le sirve a cualquiera se le propone a Vercel, un arreglo por propuesta. Ya están en el original el nombre traducido en `launch` y las búsquedas sin acentos (sus #800 y #803, con crédito de coautor). En revisión desde el 21-dic-2026: los títulos de ventana sin Grabación de pantalla ([#1024](https://github.com/vercel-labs/agent-desktop/pull/1024)), Chrome o Edge recién abiertos en segundo plano ([#1025](https://github.com/vercel-labs/agent-desktop/pull/1025)), la opción mal escrita ([#1026](https://github.com/vercel-labs/agent-desktop/pull/1026)) y la referencia mal formada ([#1027](https://github.com/vercel-labs/agent-desktop/pull/1027)).
+**Propuestas al original.** Lo que le sirve a cualquiera se le propone a Vercel, un arreglo por propuesta. Ya están en el original el nombre traducido en `launch` y las búsquedas sin acentos (sus #800 y #803, con crédito de coautor). En revisión desde el 21-dic-2026: los títulos de ventana sin Grabación de pantalla ([#1024](https://github.com/vercel-labs/agent-desktop/pull/1024)), Chrome o Edge recién abiertos en segundo plano ([#1025](https://github.com/vercel-labs/agent-desktop/pull/1025)), la opción mal escrita ([#1026](https://github.com/vercel-labs/agent-desktop/pull/1026)) y la referencia mal formada ([#1027](https://github.com/vercel-labs/agent-desktop/pull/1027)). Desde el 23-dic-2026: cada celda de una tabla web una sola vez ([#1071](https://github.com/vercel-labs/agent-desktop/pull/1071)), el renglón que se trae a la vista, confirmado por el nombre que le dan sus celdas ([#1072](https://github.com/vercel-labs/agent-desktop/pull/1072)), `collapsed` sólo en lo que se puede abrir ([#1073](https://github.com/vercel-labs/agent-desktop/pull/1073)) y las rutas que empiezan en `../` ([#1074](https://github.com/vercel-labs/agent-desktop/pull/1074)).
 
 **Propuestas de otras personas que ya usa esta copia.** El 23-dic-2026 se revisaron una por una las 105 propuestas abiertas en el original y se juntaron las 36 que sirven en una Mac, con el nombre de quien las hizo en el historial: [element-at](https://github.com/vercel-labs/agent-desktop/pull/967), del punto en la pantalla a la referencia (#965, #967); texto compacto del snapshot (#1010, #1021, #1022); relaciones entre elementos, como el error de un campo (#1028 a #1033, #1001); estilos del texto (#1066 a #1069); listas de páginas web (#994, #949); permisos en macOS 27.3 (#1002 a #1007); puntero más fiel, que se tapa con las ventanas de enfrente (#716, #717, #718, #968); atajos de teclado de los menús (#1011); lectura de ventanas más rápida (#972); y arreglos de seguridad, memoria y documentación (#379, #633, #822, #978, #982, #983). Las demás son de Windows o Linux, repiten algo que ya está o cambian las pruebas por otras.
 
@@ -76,14 +78,23 @@ python3 -I zerlb/banco/controles.py "Google Chrome for Testing" --bin target/rel
 
 Resultado del 20-nov-2026 en Chrome for Testing, con la ventana atrás: la versión anterior, 1 de 3 (`select` daba `TIMEOUT` a los 5 s y `set-value` no movía el deslizador); con esta copia, 3 de 3.
 
-`zerlb/banco/listas.html` y `listas.py` prueban `select` en siete clases de lista y una tabla de 300 renglones. Comprueban lo que recibió la página, no lo que se ve en el campo. Recarga la página antes de cada corrida.
+`zerlb/banco/listas.html` y `listas.py` prueban `select` en siete clases de lista y una tabla de 300 renglones. Comprueban lo que recibió la página, no lo que se ve en el campo, y que una opción que no existe se responda con las que sí hay. Recarga la página antes de cada corrida. Con varias ventanas o varios Chrome abiertos, `--ventana` elige cuál (el `id` de `list-windows`).
 
 ```sh
 open -g -a "Google Chrome for Testing" http://127.0.0.1:8799/listas.html
 python3 -I zerlb/banco/listas.py "Google Chrome for Testing" --bin target/release/agent-desktop
 ```
 
-Resultado del 23-dic-2026 en Chrome for Testing, con la ventana atrás: 9 de 9.
+Resultado del 24-dic-2026 en Chrome for Testing, con la ventana atrás: 11 de 11 y ningún menú abierto al final. Con el motor de Safari (una ventana de WebKit), 9 de 11: publica como texto simple un campo con `datalist` (`select` responde `ACTION_NOT_SUPPORTED`) y como lista cerrada un combobox que no tiene ninguna (`option_not_offered`). En los dos sirve `set-value`.
+
+`zerlb/banco/enlaces.html` y `enlaces.py` prueban una página con 4.000 enlaces, el doble de lo que cabe en una lectura: que `snapshot` entregue los primeros en orden, diga cuántos faltaron y deje servibles los que dio, y que `find` y `click` lleguen a uno de los que quedaron fuera.
+
+```sh
+open -g -a "Google Chrome for Testing" http://127.0.0.1:8799/enlaces.html
+python3 -I zerlb/banco/enlaces.py "Google Chrome for Testing" --bin target/release/agent-desktop
+```
+
+Resultado del 24-dic-2026: 8 de 8. La lectura entregó 1.807 de 4.022 referencias en 3,2 s, y `find` halló el enlace 3.999 en 1,6 s.
 
 Un Chrome for Testing con un perfil nuevo pide la clave del llavero («Chromium Safe Storage») en la pantalla de la persona; para que no la pida, ábrelo con `--use-mock-keychain --password-store=basic`. Con la ventana atrás, para ir a otra dirección sin pasarlo al frente: `focus` en la barra de direcciones, `set-value` y `press --app "Google Chrome for Testing" return`.
 
@@ -126,6 +137,28 @@ Prueba del 3-nov-2026 con Chrome for Testing y Safari, para trabajar sin estorba
 - `screenshot` de una ventana oculta devuelve el último cuadro de antes de ocultarla, no lo que pasó después: el estado se lee con `get` o `snapshot`.
 - En Safari, dar el foco a un campo web puede pasar Safari al frente (pasaba también antes de estos arreglos).
 
+## Instalar sin compilar
+
+En una Mac con Apple Silicon:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/ZERLB/agent-desktop-mac/main/zerlb/install.sh | sh
+~/.local/bin/agent-desktop permissions --guide
+```
+
+[`install.sh`](install.sh) baja los dos programas de la [última versión publicada](https://github.com/ZERLB/agent-desktop-mac/releases/latest), comprueba su SHA-256 y los deja en `~/.local/bin`. No pide contraseña. Para actualizar, se corre otra vez; para quitarlo, se borran `agent-desktop` y `agent-desktop-macos-helper` de esa carpeta. `AGENT_DESKTOP_DIR` cambia la carpeta y `AGENT_DESKTOP_VERSION` pide una versión en particular. Si la suma no coincide o el programa no corre en esa Mac, no instala nada. Los programas van firmados «ad hoc», sin una cuenta de desarrollador de Apple.
+
+`npm install -g agent-desktop` y Homebrew instalan el original, no esta copia.
+
+**Publicar una versión.** Con todo en un commit ya probado y subido:
+
+```sh
+sh zerlb/herramientas/empaquetar.sh ~/paquete     # compila sin rutas del equipo y arma el paquete con su suma
+gh release create 1.4.1-mac.1 ~/paquete/agent-desktop-mac-arm64.tar.gz* --target main --notes-file notas.md
+```
+
+La etiqueta es la versión del original más el número de esta copia (`1.4.1-mac.1`), sin `v`, para no confundirla con las de Vercel. `python3 -I zerlb/herramientas/prueba_install.py CARPETA_DEL_PAQUETE` prueba el instalador con un servidor local antes de publicar.
+
 ## Compilar e instalar
 
 Necesita Rust (la versión la fija `rust-toolchain.toml`) y las herramientas de línea de comandos de Xcode. La compilación ocupa unos 2 GB: si la copia vive en una carpeta que se respalda, compila fuera con `CARGO_TARGET_DIR` (por ejemplo `~/.cargo-target/agent-desktop`). Para una copia liviana sin las imágenes de la documentación: `git clone --filter=blob:none --no-checkout …` y `git sparse-checkout set --no-cone '/*' '!/assets/'`.
@@ -135,7 +168,7 @@ sh zerlb/herramientas/compilar.sh                       # compila la CLI y el ay
 sh zerlb/herramientas/compilar.sh --instalar ~/bin/ad   # además los instala y guarda los anteriores
 ```
 
-Las pruebas del proyecto se corren como dice `AGENTS.md`. Al 23-dic-2026 pasan las 4,578 de los cuatro paquetes de Mac.
+Las pruebas del proyecto se corren como dice `AGENTS.md`. Al 24-dic-2026 pasan las 4,591 de los cuatro paquetes de Mac.
 
 En GitHub, `ci.yml` prueba cada cambio. A veces no hay una Mac libre y la corrida queda en rojo sin haber probado nada: `zerlb-retry.yml` la vuelve a pedir cada diez minutos, hasta quince intentos. Una prueba que sí corrió y falló se queda en rojo.
 
@@ -188,7 +221,9 @@ Para cerrar la ventana del agente: `press --window-id W cmd+w`, que le pasa el t
 
 Las apps que no estaban abiertas se abren con `launch` (sin `--activate`), que las deja atrás: `open -g` no basta, porque la Calculadora se pone al frente sola al arrancar.
 
-Resultado del 21-dic-2026 (macOS 26 en español, sin el permiso de Grabación de pantalla): con esta copia, 59 de 59, también con lo instalado. Con la versión anterior, 4 fallas en los 41 pasos que alcanzó a correr: no encontraba las ventanas de TextEdit ni de Finder por su título (y se saltó el resto de TextEdit) y no explicaba la opción mal escrita ni la referencia vacía.
+Resultado del 21-dic-2026 (macOS 26 en español, sin el permiso de Grabación de pantalla): con esta copia, 59 de 59, también con lo instalado. Con la versión anterior, 4 fallas en los 41 pasos que alcanzó a correr: no encontraba las ventanas de TextEdit ni de Finder por su título (y se saltó el resto de TextEdit) y no explicaba la opción mal escrita ni la referencia vacía. El 24-dic-2026, con los arreglos de las listas y las páginas enormes: 59 de 59.
+
+**Si las pruebas fallan sólo por tiempo,** mira la prioridad del proceso que las corre (`ps -o pri= -p $$`). macOS pone en 4 lo que nace de un trabajo de `launchd` en segundo plano: usa los núcleos lentos y una espera de 5 ms dura unos 200. Con `taskpolicy -a` delante de la orden corren a velocidad normal.
 
 ## Licencia
 

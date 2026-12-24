@@ -203,6 +203,17 @@ def textedit(b):
     ventana(b, win)
 
 
+def medidas(b, win, medida, esperado):
+    """La posición y el tamaño de la ventana; macOS tarda a veces unas décimas en publicar un cambio."""
+    limite = time.time() + 1
+    while True:
+        d = b.ad("list-windows", "--app", "TextEdit")
+        ahora = next((v.get("bounds") for v in d.get("data") or [] if v["id"] == win), None) or {}
+        if abs(ahora.get(medida, 0) - esperado) <= 2 or time.time() > limite:
+            return ahora
+        time.sleep(0.1)
+
+
 def ventana(b, win):
     d = b.ad("list-windows", "--app", "TextEdit")
     antes = next((w.get("bounds") for w in d.get("data") or [] if w["id"] == win), None)
@@ -210,13 +221,11 @@ def ventana(b, win):
         return
     x, y = int(antes["x"]) + 30, int(antes["y"]) + 20
     d = b.ad("move-window", "--app", "TextEdit", "--window-id", win, "--x", str(x), "--y", str(y))
-    d2 = b.ad("list-windows", "--app", "TextEdit")
-    ahora = next((w.get("bounds") for w in d2.get("data") or [] if w["id"] == win), {})
+    ahora = medidas(b, win, "x", x)
     b.paso("ventana: move-window la mueve", d.get("ok") and abs(ahora.get("x", 0) - x) <= 2, d, str(ahora))
     w, h = int(antes["width"]) - 40, int(antes["height"]) - 30
     d = b.ad("resize-window", "--app", "TextEdit", "--window-id", win, "--width", str(w), "--height", str(h))
-    d2 = b.ad("list-windows", "--app", "TextEdit")
-    ahora = next((v.get("bounds") for v in d2.get("data") or [] if v["id"] == win), {})
+    ahora = medidas(b, win, "width", w)
     b.paso("ventana: resize-window cambia el tamaño", d.get("ok") and abs(ahora.get("width", 0) - w) <= 2, d, str(ahora))
     d = b.ad("minimize", "--app", "TextEdit", "--window-id", win)
     d2 = b.ad("list-windows", "--app", "TextEdit")
