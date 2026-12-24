@@ -1389,7 +1389,10 @@ AdResult ad_execute_by_ref_timeout(const struct AdAdapter *adapter,
  * whether a tree is whole — an incomplete observation is not reported as a
  * `TIMEOUT` error. A window with more refs than one ref map holds (1 MB) also
  * succeeds with `"complete":false`: the tree stops after the last ref that
- * fits, and `data.ref_limit` carries `refs_omitted` and a `note`.
+ * fits, and `data.ref_limit` carries `refs_omitted` and a `note`. When the
+ * application replaced elements during every attempt to read the window,
+ * `complete` is `false` and `data.changed_while_reading` carries `changes` and
+ * a `note`.
  *
  * **`*out` ownership and error behaviour:**
  * - On success (`AD_RESULT_OK`): `*out` is a heap-allocated JSON string with `"ok":true`.

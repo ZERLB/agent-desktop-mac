@@ -13,13 +13,19 @@ use super::{
     hydrate::retryable_error,
     resolve::{observation_deadline, resolve_query_from},
 };
-use crate::{AppError, adapter::PlatformAdapter, locator::LocatorQuery, wait::deadline::now};
+use crate::{
+    AppError, ErrorCode, adapter::PlatformAdapter, locator::LocatorQuery, wait::deadline::now,
+};
 use std::time::Duration;
 
 /// How much longer an application takes over a row off screen, which it often
 /// has to build first, than over one it already draws. It is three times in
 /// Activity Monitor and up to seven in Finder.
 const OFF_SCREEN_COST: f64 = 4.0;
+
+/// Times a search starts over because its match moved to another row before it
+/// could be returned, as in a process table that sorts itself again and again.
+const ROUNDS: usize = 3;
 
 /// Which rows of a long list one pass of a search reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -141,20 +147,32 @@ pub(crate) fn resolve_by_rows(
     ) {
         return resolve(Rows::All);
     }
-    let started = now();
-    let on_screen = resolve(Rows::OnScreen)?;
-    let whole_read = time_for_every_row(&on_screen, now().saturating_duration_since(started));
-    let found = on_screen.meta.total_matches > 0;
-    if on_screen.meta.rows_not_searched == 0
-        || (found && whole_read >= observation_deadline(request).remaining())
-    {
-        return Ok(on_screen);
-    }
-    match resolve(Rows::InTime { whole_read }) {
-        Ok(further) if !found || says_more(&further, &on_screen) => Ok(further),
-        Ok(_) => Ok(on_screen),
-        Err(AppError::Adapter(error)) if found && retryable_error(&error) => Ok(on_screen),
-        Err(error) => Err(error),
+    let mut rounds = ROUNDS;
+    loop {
+        let started = now();
+        let on_screen = resolve(Rows::OnScreen)?;
+        let whole_read = time_for_every_row(&on_screen, now().saturating_duration_since(started));
+        let found = on_screen.meta.total_matches > 0;
+        if on_screen.meta.rows_not_searched == 0
+            || (found && whole_read >= observation_deadline(request).remaining())
+        {
+            return Ok(on_screen);
+        }
+        match resolve(Rows::InTime { whole_read }) {
+            Ok(further) if !found || says_more(&further, &on_screen) => return Ok(further),
+            Ok(_) => return Ok(on_screen),
+            Err(AppError::Adapter(error)) if found && retryable_error(&error) => {
+                return Ok(on_screen);
+            }
+            Err(error) => {
+                rounds -= 1;
+                let moved = error.code() == ErrorCode::StaleRef.as_str();
+                let round_took = now().saturating_duration_since(started);
+                if !moved || rounds == 0 || observation_deadline(request).remaining() < round_took {
+                    return Err(error);
+                }
+            }
+        }
     }
 }
 
