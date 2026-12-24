@@ -150,6 +150,7 @@ pub fn run_from_ref_with_context(
         complete: true,
         nodes_observed,
         identity_unproven: None,
+        refs_omitted: 0,
     })
 }
 

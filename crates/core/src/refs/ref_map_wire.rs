@@ -1,4 +1,5 @@
 use crate::refs::RefMap;
+use crate::refs::ref_token::local_ref_number;
 use crate::refs::scope_chain::{
     MAX_SCOPE_CHAIN_DEPTH, MAX_SCOPE_MEMORY_BYTES, chain_slots_bytes, identity_memory_bytes,
 };
@@ -75,6 +76,42 @@ pub(crate) struct RefMapWire {
     chains: Vec<ScopeChain>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     chain_of: BTreeMap<String, usize>,
+}
+
+/// `{"inner":{},"counter":4294967295,"chains":[],"chain_of":{}}`, rounded up.
+const ENVELOPE_BYTES: u64 = 64;
+const KEY_PUNCTUATION_BYTES: u64 = 4;
+
+impl RefMapWire {
+    /// The number of the last ref, in the order they were allocated, up to
+    /// which this map serializes within `limit` bytes. It is 0 when the first
+    /// one already passes it.
+    pub(crate) fn last_ref_within(&self, limit: u64) -> Result<u32, crate::AppError> {
+        let mut refs: Vec<(u32, &String, &RefEntry)> = self
+            .inner
+            .iter()
+            .filter_map(|(id, entry)| Some((local_ref_number(id)?, id, entry)))
+            .collect();
+        refs.sort_unstable_by_key(|(number, ..)| *number);
+        let widest_index = self.chains.len().to_string().len() as u64;
+        let mut written: HashSet<usize> = HashSet::new();
+        let (mut used, mut last) = (ENVELOPE_BYTES, 0);
+        for (number, id, entry) in refs {
+            let key = id.len() as u64 + KEY_PUNCTUATION_BYTES;
+            used += key + serde_json::to_string(entry)?.len() as u64;
+            if let Some(&index) = self.chain_of.get(id) {
+                used += key + widest_index;
+                if written.insert(index) {
+                    used += serde_json::to_string(&self.chains[index])?.len() as u64 + 1;
+                }
+            }
+            if used > limit {
+                break;
+            }
+            last = number;
+        }
+        Ok(last)
+    }
 }
 
 impl From<RefMap> for RefMapWire {

@@ -352,12 +352,7 @@ fn root_and_wait_for_are_mutually_exclusive() {
         timeout_ms: 5_000,
     }));
     let err = execute(args, &NoopAdapter, &context).expect_err("root + wait must fail");
-    match err {
-        AppError::Adapter(adapter_err) => {
-            assert_eq!(adapter_err.code, ErrorCode::InvalidArgs);
-        }
-        other => panic!("expected InvalidArgs, got {other:?}"),
-    }
+    assert_eq!(err.code(), "INVALID_ARGS");
 }
 
 #[test]
@@ -378,6 +373,7 @@ fn an_unproven_capture_is_flagged_in_the_payload() {
         complete: true,
         nodes_observed: 1,
         identity_unproven: None,
+        refs_omitted: 0,
     };
     let proven = present_json(&result);
     assert!(proven.get("identity_unproven").is_none());

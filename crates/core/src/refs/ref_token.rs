@@ -44,13 +44,19 @@ pub(crate) fn validate_ref_token(ref_id: &str) -> Result<(), AppError> {
 }
 
 pub(crate) fn is_local_ref(ref_id: &str) -> bool {
-    ref_id.strip_prefix("@e").is_some_and(|digits| {
-        !digits.is_empty()
-            && !digits.starts_with('0')
-            && digits.len() <= 10
-            && digits.chars().all(|character| character.is_ascii_digit())
-            && digits.parse::<u32>().is_ok_and(|number| number > 0)
-    })
+    local_ref_number(ref_id).is_some()
+}
+
+/// The `N` of a local `@eN` ref. Refs are numbered in document order.
+pub(crate) fn local_ref_number(ref_id: &str) -> Option<u32> {
+    let digits = ref_id.strip_prefix("@e")?;
+    let canonical = !digits.starts_with('0')
+        && digits.len() <= 10
+        && digits.chars().all(|character| character.is_ascii_digit());
+    digits
+        .parse::<u32>()
+        .ok()
+        .filter(|number| canonical && *number > 0)
 }
 
 const REF_SUGGESTION: &str = "Use the snapshot-qualified ref that snapshot prints, for example @s8f3k2p9:e1. A bare @eN ref is not accepted. Pass ref_id as printed: it already holds the snapshot id. In zsh write \"@${SID}:e1\", because an unbraced @$SID:e1 reads :e as a modifier.";

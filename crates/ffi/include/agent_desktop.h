@@ -1387,7 +1387,9 @@ AdResult ad_execute_by_ref_timeout(const struct AdAdapter *adapter,
  * whose descendants were cut short carries `"subtree_truncated":true`, a field
  * that is emitted only when true. Callers must read `complete` to decide
  * whether a tree is whole — an incomplete observation is not reported as a
- * `TIMEOUT` error.
+ * `TIMEOUT` error. A window with more refs than one ref map holds (1 MB) also
+ * succeeds with `"complete":false`: the tree stops after the last ref that
+ * fits, and `data.ref_limit` carries `refs_omitted` and a `note`.
  *
  * **`*out` ownership and error behaviour:**
  * - On success (`AD_RESULT_OK`): `*out` is a heap-allocated JSON string with `"ok":true`.

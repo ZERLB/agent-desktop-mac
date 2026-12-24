@@ -137,9 +137,9 @@ row), at capture and resolution. Values and bounds are not identity.
   the observation before acting.
 - `SNAPSHOT_NOT_FOUND` means the snapshot is absent in the current scope. Check the
   session before taking a replacement snapshot.
-- `TREE_TOO_LARGE` means one snapshot's ref map is above 1 MB. Nothing was sent. For one element use `find`, with
-  a larger `--timeout-ms` on a long page. To observe, retry with `snapshot --skeleton`, then `--root` on one
-  subtree; `details.observed_depth` is the deepest ref, so a lower `--max-depth` helps only a deep tree.
+- `data.ref_limit` or `TREE_TOO_LARGE`: more refs than the 1 MB one snapshot saves. A window returns the first
+  ones, which work; a `--root` drill or a `find` returns the error, with nothing sent. For one element narrow
+  `find`, with a larger `--timeout-ms` on a long page. For a part, `snapshot --skeleton`, then `--root` on it.
 
 Read `data.complete` even on success: `complete: false` or `truncated` means missing
 evidence, not absence; use a larger budget or drill a proven root.

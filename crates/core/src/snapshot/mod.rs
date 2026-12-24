@@ -21,6 +21,8 @@ pub struct SnapshotResult {
     /// Set when the whole-window read that proves tokenless refs failed or was
     /// cut short; it says why, and those refs are refused when used.
     pub identity_unproven: Option<String>,
+    /// How many refs were left out because one ref map could not hold them.
+    pub refs_omitted: usize,
 }
 
 impl SnapshotResult {
@@ -180,6 +182,7 @@ pub(crate) fn build_for_owners(
         complete,
         nodes_observed,
         identity_unproven,
+        refs_omitted: 0,
     })
 }
 
@@ -260,8 +263,8 @@ pub fn run_within(
         baseline.check_scope(&result, opts)?;
     }
     let store = RefStore::for_session(context.session_id())?;
-    let baseline = since::Baseline::capture(&result, opts);
-    let snapshot_id = result.save_refmap(&store, baseline.as_deref())?;
+    let snapshot_id =
+        result.save_refmap_or_cut(&store, |observed| since::Baseline::capture(observed, opts))?;
     trace_artifacts::copy_refmap_if_full(context, &store, &snapshot_id, &result.refmap)?;
     result.bind_snapshot_id(snapshot_id);
     emit_snapshot_saved(context, &result)?;
@@ -291,6 +294,7 @@ pub(crate) mod drill_retry;
 pub(crate) mod grid_collapse;
 pub mod hints;
 pub mod presentation;
+pub(crate) mod ref_limit;
 pub(crate) mod ref_owner_observation;
 pub(crate) mod relations;
 pub(crate) mod since;

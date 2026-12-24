@@ -52,6 +52,18 @@ a `TIMEOUT` error no longer signals an oversized tree. A `--root` drill-down is
 unaffected: it replaces refs inside an existing snapshot, so an incomplete
 observation still returns `TIMEOUT` rather than a partial tree.
 
+One ref map holds at most 1 MB. A whole-window snapshot of a page with more refs than that succeeds too: it keeps the
+tree in document order up to the last ref that fits, with `"complete": false` and `"subtree_truncated": true` on every
+ancestor of the cut, and it adds `data.ref_limit`:
+
+```json
+"ref_limit": { "refs_omitted": 4404, "note": "One snapshot saves up to 1 MB of refs, so the tree stops…" }
+```
+
+`refs_omitted` counts the refs the snapshot read and could not save, and `note` names the ways to reach the rest: `find`
+for one element, or `snapshot --skeleton` and then `--root` for another part. The refs it returns work like any other,
+and a larger `--timeout-ms` does not add the rest. A `--root` drill is never partial, so it returns `TREE_TOO_LARGE`.
+
 On macOS a snapshot of an `AXTable` or `AXOutline` reads only the rows on screen. The container carries
 `"subtree_truncated": true` and `children_count` set to its total row count, and `data.complete` is `false`. Scroll the
 container and snapshot again to see other rows, or run `snapshot --root <table ref>`: a drill reads every row and is
@@ -363,7 +375,7 @@ After the core resolver chooses the element, the platform adapter lands it, and 
 | `TEXT_DROPPED` | Typed text stopped short after a chunk lost characters that one tail retype could not recover. `details.typing` carries the chunk count, confirmed UTF-16 units, `echo: "dropped"` and `p50_echo_ms`; partial text may have landed, so the disposition is `delivered_unverified` and a retry is unsafe |
 | `ACTION_NOT_SUPPORTED` | The target does not expose the requested action |
 | `APP_UNRESPONSIVE` | The matching application stopped responding |
-| `TREE_TOO_LARGE` | The ref map of one snapshot serialized above its 1 MB cap. The observation finished and nothing reached the application, so `disposition` is `not_delivered` and `retry` is `safe`. `details` carries `serialized_bytes`, `limit_bytes`, `ref_count` and `observed_depth`, the deepest recorded ref path, which is not the requested `--max-depth` and does not shrink a wide, flat tree; the suggestion names the narrowing to retry. It never carries `recovery`. `wait --text` does not return it: a match in such a window succeeds, and its snapshot holds only the reported ref |
+| `TREE_TOO_LARGE` | The ref map serialized above its 1 MB cap in a command that cannot answer with a part of it: a `--root` drill, or a `find` with that many matches. A whole-window `snapshot` returns the part that fits, with `data.ref_limit`. The observation finished and nothing reached the application, so `disposition` is `not_delivered` and `retry` is `safe`. `details` carries `serialized_bytes`, `limit_bytes`, `ref_count` and `observed_depth`, the deepest recorded ref path, which is not the requested `--max-depth` and does not shrink a wide, flat tree; the suggestion names the narrowing to retry. It never carries `recovery`. `wait --text` does not return it: a match in such a window succeeds, and its snapshot holds only the reported ref |
 | `PLATFORM_NOT_SUPPORTED` | Adapter method not implemented on this platform |
 | `TIMEOUT` | Wait condition expired, or a live identity read stayed incomplete until the deadline. Incomplete locator errors carry a `details.cause`; see below |
 | `INVALID_ARGS` | Invalid argument values |

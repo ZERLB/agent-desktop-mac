@@ -1,0 +1,12 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><title>Banco de enlaces</title><body>
+<nav aria-label="Menú"><a href="#inicio">Inicio</a> <a href="#ayuda">Ayuda</a></nav>
+<h1>Directorio</h1>
+<p>Último clic: <output id="o">nada</output></p>
+<ul id="l" aria-label="Directorio"></ul>
+<footer><a href="#fin">Fin de la página</a></footer>
+<script>
+const total=+new URLSearchParams(location.search).get('n')||4000,l=document.getElementById('l');let h='';
+for(let i=1;i<=total;i++)h+=`<li><a href="#e${i}" title="Ficha completa del registro número ${i} del directorio de prueba">Enlace ${i}</a></li>`;
+l.innerHTML=h;
+document.addEventListener('click',e=>{const a=e.target.closest('a');if(a)document.getElementById('o').textContent=a.textContent});
+</script></body></html>

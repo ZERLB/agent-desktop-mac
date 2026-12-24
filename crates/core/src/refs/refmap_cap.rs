@@ -1,6 +1,18 @@
-use super::{MAX_REFMAP_BYTES, RefMap};
-use crate::{AdapterError, DeliverySemantics, ErrorCode};
+use super::{MAX_REFMAP_BYTES, RefMap, ref_map_wire::RefMapWire, ref_token::local_ref_number};
+use crate::{AdapterError, AppError, DeliverySemantics, ErrorCode};
 use serde_json::json;
+
+impl RefMap {
+    /// Keeps the refs allocated first, as many as one snapshot can save, and
+    /// returns the number of the last one. The counter stays, so a dropped
+    /// number is never given to another element.
+    pub(crate) fn keep_first_that_fit(&mut self) -> Result<u32, AppError> {
+        let last = RefMapWire::from(self.clone()).last_ref_within(MAX_REFMAP_BYTES)?;
+        self.inner
+            .retain(|ref_id, _| local_ref_number(ref_id).is_some_and(|number| number <= last));
+        Ok(last)
+    }
+}
 
 /// `TREE_TOO_LARGE` for a refmap that serialized above `MAX_REFMAP_BYTES`.
 ///

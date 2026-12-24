@@ -18,6 +18,7 @@ fn result() -> snapshot::SnapshotResult {
         complete: true,
         nodes_observed: 1,
         identity_unproven: None,
+        refs_omitted: 0,
     }
 }
 

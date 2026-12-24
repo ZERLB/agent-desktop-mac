@@ -155,6 +155,9 @@ fn body_for(result: &SnapshotResult, timing: PresentationTiming<'_>) -> Value {
         body["truncated"] = json!(true);
         body["nodes_observed"] = json!(result.nodes_observed);
     }
+    if let Some(note) = result.ref_limit_note() {
+        body["ref_limit"] = note;
+    }
     if let Some(reason) = &result.identity_unproven {
         body["identity_unproven"] = json!(true);
         body["identity_unproven_reason"] = json!(reason);

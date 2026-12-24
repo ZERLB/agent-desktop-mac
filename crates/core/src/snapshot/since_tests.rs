@@ -33,6 +33,7 @@ fn result(tree: AccessibilityNode, window_id: &str) -> SnapshotResult {
         complete: true,
         nodes_observed: 0,
         identity_unproven: None,
+        refs_omitted: 0,
     }
 }
 
