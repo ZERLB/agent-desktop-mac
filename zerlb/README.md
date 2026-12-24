@@ -46,7 +46,7 @@ The build takes about 2 GB. The folder you choose gets two programs, `agent-desk
 
 **Long lists and windows that never stay still**
 
-- `find` in a list of 1,500 files answers in 0.2 s from the rows on screen and says how many it did not read. Before, it failed after 5 s. With more time it reads them all.
+- `find` in a list of 1,500 files answers in 0.1 s from the rows on screen and says how many it did not read. Before, it failed after 5 s. With more time it reads them all.
 - `snapshot` of a window that rebuilds its list, such as Activity Monitor, no longer comes out with rows missing: it reads it again.
 
 **Reading more for less**
@@ -75,6 +75,6 @@ On 23 December 2026 we read the 105 open pull requests of the original one by on
 
 ## Tests
 
-On 24 December 2026, on macOS 26 in Spanish: 4,591 automated tests, 59 steps with Calculator, TextEdit and Finder in the background, and web pages with forms, lists, editors and 4,000 links in Chrome. Windows and Linux are only built and tested by GitHub Actions; this fork does not support them.
+On 24 December 2026, on macOS 26 in Spanish: 4,635 automated tests, 59 steps with Calculator, TextEdit and Finder in the background, and web pages with forms, lists, editors and 4,000 links in Chrome. Windows and Linux are only built and tested by GitHub Actions; this fork does not support them.
 
 [Every change from the original](https://github.com/vercel-labs/agent-desktop/compare/main...ZERLB:agent-desktop-mac:main). Something fails in this fork? [Open an issue](https://github.com/ZERLB/agent-desktop-mac/issues).

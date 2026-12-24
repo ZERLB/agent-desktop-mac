@@ -37,7 +37,7 @@ Cada arreglo salió de una prueba real en una Mac con macOS 26 en español, y ti
 | Listas muy largas: `find` | De cada lista sólo se leían 4.096 elementos; lo que estaba después no se encontraba, ni con más tiempo | Se leen hasta 16.384. El botón al final de 12.000 líneas aparece en unos 9 s con `--timeout-ms 20000` |
 | Páginas con miles de enlaces: `snapshot` | Las referencias de una lectura caben en 1 MB. Si la página tenía más, `snapshot` respondía `TREE_TOO_LARGE` y no entregaba nada | Entrega en orden la parte que cabe (unos 1.900 enlaces), con referencias que sirven, `complete:false` y `data.ref_limit`, que dice cuántas quedaron fuera y cómo llegar a ellas |
 | `wait --text` en páginas con miles de enlaces | El texto aparecía, pero la orden fallaba al guardar las referencias de toda la página | Responde con el texto encontrado y guarda sólo su referencia |
-| Listas largas de una app: `find` | Leía todos los renglones, y cada uno que no se ve tarda. En una carpeta de 1.500 archivos en Finder, o en el Monitor de Actividad, se acababa el tiempo y respondía `TIMEOUT` aunque lo buscado estuviera a la vista | Empieza por lo que se ve y contesta en 0,1 a 0,3 s; `rows_not_searched` dice cuántos renglones faltaron. Con más tiempo los lee todos (1.500 en unos 20 s) |
+| Listas largas de una app: `find` | Leía todos los renglones, y cada uno que no se ve tarda. En una carpeta de 1.500 archivos en Finder, o en el Monitor de Actividad, se acababa el tiempo y respondía `TIMEOUT` aunque lo buscado estuviera a la vista | Empieza por lo que se ve y contesta en 0,1 a 0,3 s; `rows_not_searched` dice cuántos renglones faltaron. Con más tiempo los lee todos (1.500 en 9 a 22 s, según lo ocupada que esté la Mac) |
 | Apps que rehacen su lista sin parar | El Monitor de Actividad cambia sus renglones mientras se leen: unas 2 de cada 100 lecturas salían con renglones de menos y sin avisar | La lectura se repite sola. En 454 lecturas de prueba, ninguna salió corta. Si la app no deja, lo dice en `changed_while_reading` |
 | Tablas de páginas web | El navegador publica cada celda dos veces, por renglón y por columna: cada botón salía repetido, la lectura pesaba el doble, `find` respondía `STALE_REF` con un botón dentro de un renglón y una tabla de 300 renglones no se podía leer (`TREE_TOO_LARGE`) | Cada celda sale una vez, dentro de su renglón, y `find` da un botón por renglón. La tabla de 100 renglones: de 235.000 a 114.000 letras y de 0,7 a 0,4 s |
 | Botón «Copiar» de una página en segundo plano | El navegador niega el portapapeles a una página sin foco: el clic respondía bien y no se copiaba nada | La app se mantiene despierta durante el clic en los botones de copiar |
@@ -50,7 +50,7 @@ Cada arreglo salió de una prueba real en una Mac con macOS 26 en español, y ti
 
 **Propuestas de otras personas que ya usa esta copia.** El 23-dic-2026 se revisaron una por una las 105 propuestas abiertas en el original y se juntaron las 36 que sirven en una Mac, con el nombre de quien las hizo en el historial: [element-at](https://github.com/vercel-labs/agent-desktop/pull/967), del punto en la pantalla a la referencia (#965, #967); texto compacto del snapshot (#1010, #1021, #1022); relaciones entre elementos, como el error de un campo (#1028 a #1033, #1001); estilos del texto (#1066 a #1069); listas de páginas web (#994, #949); permisos en macOS 27.3 (#1002 a #1007); puntero más fiel, que se tapa con las ventanas de enfrente (#716, #717, #718, #968); atajos de teclado de los menús (#1011); lectura de ventanas más rápida (#972); y arreglos de seguridad, memoria y documentación (#379, #633, #822, #978, #982, #983). Las demás son de Windows o Linux, repiten algo que ya está o cambian las pruebas por otras.
 
-**Archivos cambiados respecto del original.** Al 24-dic-2026 son 428: los propios, casi todos en `crates/macos/` y `crates/core/`, los de las propuestas juntadas y esta carpeta. La lista al día: [comparación en GitHub](https://github.com/vercel-labs/agent-desktop/compare/main...ZERLB:agent-desktop-mac:main) o `git diff --stat upstream/main`. Con el historial de Git, es el aviso de cambios que pide la licencia Apache-2.0.
+**Archivos cambiados respecto del original.** Al 24-dic-2026 son 454: los propios, casi todos en `crates/macos/` y `crates/core/`, los de las propuestas juntadas y esta carpeta. La lista al día: [comparación en GitHub](https://github.com/vercel-labs/agent-desktop/compare/main...ZERLB:agent-desktop-mac:main) o `git diff --stat upstream/main`. Con el historial de Git, es el aviso de cambios que pide la licencia Apache-2.0.
 
 ## Banco de pruebas web
 
@@ -170,7 +170,7 @@ sh zerlb/herramientas/compilar.sh                       # compila la CLI y el ay
 sh zerlb/herramientas/compilar.sh --instalar ~/bin/ad   # además los instala y guarda los anteriores
 ```
 
-Las pruebas del proyecto se corren como dice `AGENTS.md`. Al 24-dic-2026 pasan las 4,591 de los cuatro paquetes de Mac.
+Las pruebas del proyecto se corren como dice `AGENTS.md`. Al 24-dic-2026 pasan las 4,635 de los cuatro paquetes de Mac.
 
 En GitHub, `ci.yml` prueba cada cambio. A veces no hay una Mac libre y la corrida queda en rojo sin haber probado nada: `zerlb-retry.yml` la vuelve a pedir cada diez minutos, hasta quince intentos. Una prueba que sí corrió y falló se queda en rojo.
 
