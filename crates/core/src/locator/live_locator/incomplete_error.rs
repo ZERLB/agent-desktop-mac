@@ -2,9 +2,10 @@
 //!
 //! Observation stats and the operation deadline determine the cause and whether
 //! retrying helps. The suggestion names the lever that helps: a larger
-//! `--timeout-ms` when the deadline ran out, running the command again after a
-//! transient hydration read failure, or a narrower query when retrying cannot
-//! change the answer.
+//! `--timeout-ms` when the deadline ran out, a filtered or scrolled list when
+//! its rows could not be read in time or kept changing, running the command
+//! again after a transient hydration read failure, or a narrower query when
+//! retrying cannot change the answer.
 
 use super::{LocatorResolution, LocatorStats, ObservedNode, ObservedTree};
 use crate::{AdapterError, ErrorCode};
@@ -17,6 +18,10 @@ const TRANSIENT_READ_SUGGESTION: &str = "Run the command again. The element coul
 
 const NARROW_THE_QUERY_SUGGESTION: &str = "More time will not help. Search a smaller region with --root @ref from snapshot --skeleton, narrow the query with --role or --name, or run snapshot, which returns the readable part of the tree with complete:false.";
 
+const UNREAD_ROWS_SUGGESTION: &str = "Raise --timeout-ms to search every row, allowing about 15 seconds for each thousand, or filter or scroll the list so that the element is on screen, and run the command again.";
+
+const WINDOW_CHANGED_SUGGESTION: &str = "More time will not help while the application keeps rebuilding this part of the window. Filter or scroll the list so that the element is on screen, or search a smaller region with --root @ref from snapshot --skeleton, and run the command again.";
+
 /// Whether running the same command again can change the answer.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Retry {
@@ -28,16 +33,26 @@ enum Retry {
 enum IncompleteCause {
     Deadline,
     TraversalLimit,
+    UnreadRows,
+    WindowChanged,
     UnreadableElements,
 }
 
 impl IncompleteCause {
     fn of(stats: &LocatorStats) -> Self {
         let health = &stats.reads.health;
-        if health.deadline_exhausted > 0 {
+        let limits = &stats.traversal.limits;
+        let no_failures = health.native_read_failures == 0;
+        let limited = has_deterministic_limit(stats);
+        let changed_only = limits.child_count_changes > 0 && health.deadline_exhausted == 0;
+        if no_failures && !limited && limits.rows_unread > 0 && !changed_only {
+            Self::UnreadRows
+        } else if health.deadline_exhausted > 0 {
             Self::Deadline
-        } else if health.native_read_failures == 0 && has_deterministic_limit(stats) {
+        } else if no_failures && limited {
             Self::TraversalLimit
+        } else if no_failures && health.cannot_complete == 0 && limits.child_count_changes > 0 {
+            Self::WindowChanged
         } else {
             Self::UnreadableElements
         }
@@ -47,6 +62,8 @@ impl IncompleteCause {
         match self {
             Self::Deadline => "deadline",
             Self::TraversalLimit => "traversal_limit",
+            Self::UnreadRows => "unread_rows",
+            Self::WindowChanged => "window_changed",
             Self::UnreadableElements => "unreadable_elements",
         }
     }
@@ -54,6 +71,8 @@ impl IncompleteCause {
     fn suggestion(self, retry: Retry) -> &'static str {
         match (self, retry) {
             (Self::Deadline, _) => DEADLINE_SUGGESTION,
+            (Self::UnreadRows, _) => UNREAD_ROWS_SUGGESTION,
+            (Self::WindowChanged, _) => WINDOW_CHANGED_SUGGESTION,
             (_, Retry::Helps) => TRANSIENT_READ_SUGGESTION,
             (_, Retry::CannotHelp) => NARROW_THE_QUERY_SUGGESTION,
         }
@@ -68,6 +87,13 @@ impl IncompleteCause {
                 "The locator search hit a traversal limit ({}) and cannot prove its result",
                 limits_hit(stats).join(", ")
             ),
+            Self::UnreadRows => format!(
+                "The locator search read {} rows of a long list, and {} more could not be read in time",
+                stats.traversal.limits.rows_read, stats.traversal.limits.rows_unread
+            ),
+            Self::WindowChanged => {
+                "The application kept changing this window while it was read, so the locator search could not read it whole".to_owned()
+            }
             Self::UnreadableElements => match failed_reads(stats) {
                 0 => "Part of the tree could not be read, so the locator search cannot prove its result".to_owned(),
                 1 => "1 accessibility read failed, so the locator search cannot prove its result".to_owned(),

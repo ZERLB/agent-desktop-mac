@@ -9,6 +9,7 @@ pub(crate) struct TraversalArena {
     pub(crate) ancestors: FxHashSet<usize>,
     pub(crate) structurally_complete: bool,
     pub(crate) native_content_observed: bool,
+    pub(crate) changed: bool,
     owned_handles: u64,
     relations: Option<RelationIds<Vec<u8>>>,
 }
@@ -21,6 +22,7 @@ impl TraversalArena {
             ancestors: FxHashSet::default(),
             structurally_complete: true,
             native_content_observed: false,
+            changed: false,
             owned_handles: 0,
             relations: read_relations.then(RelationIds::default),
         }
@@ -68,6 +70,13 @@ impl TraversalArena {
 
     pub(crate) fn mark_incomplete(&mut self) {
         self.structurally_complete = false;
+    }
+
+    /// The application added or took away elements under the walk, so the tree
+    /// it gives is not one the window ever had.
+    pub(crate) fn mark_changed(&mut self) {
+        self.changed = true;
+        self.mark_incomplete();
     }
 
     pub(crate) fn finish(self) -> Result<LocatorStats, AdapterError> {

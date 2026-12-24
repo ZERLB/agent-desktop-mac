@@ -1,12 +1,12 @@
-use super::{FindArgs, FindSelection};
+use super::{FindArgs, FindSelection, find_gaps::FindGaps};
 use crate::{
     AdapterError, AppError, LocatorQuery,
     adapter::PlatformAdapter,
     context::CommandContext,
     locator::live_locator::{
-        LocatorMaterialization, LocatorResolution, LocatorResolveRequest, ObservationRequest,
-        ObservationRoot, ObservedObservation, incomplete_locator_error, resolve_query,
-        selects_tokenless_entry,
+        AttemptRead, LocatorMaterialization, LocatorResolution, LocatorResolveRequest,
+        ObservationRoot, ObservedObservation, Rows, incomplete_locator_error, resolve_by_rows,
+        resolve_query_from, resolve_query_over, search_request, selects_tokenless_entry,
     },
     refs::RefMap,
     refs::ref_root_read::{RootRead, read_saved_root},
@@ -40,7 +40,9 @@ pub(super) fn execute(
     let deadline = traversal_deadline(args)?;
     let request = resolve_request(*selection, args.surface, deadline);
     let mut resolution = match args.root.as_deref() {
-        Some(root_ref) => rooted_resolution(adapter, query, root_ref, &request, context)?,
+        Some(root_ref) => resolve_by_rows(&request, |rows| {
+            rooted_resolution(adapter, query, root_ref, (&request, rows), context)
+        })?,
         None => {
             let owners = snapshot::surface_target::resolve_owners(
                 adapter,
@@ -50,17 +52,17 @@ pub(super) fn execute(
                 deadline,
             )?;
             snapshot::window_capture::first_surface_owner(owners, |owner| {
-                resolve_query(
-                    adapter,
-                    query,
-                    owner.observation_root(args.surface),
-                    &request,
-                )
+                let root = owner.observation_root(args.surface);
+                resolve_by_rows(&request, |rows| {
+                    resolve_query_over(adapter, query, root, &request, rows)
+                })
             })?
             .1
         }
     };
-    if !resolution.meta.selection_complete {
+    let answers = resolution.meta.selection_complete
+        || (!selection.is_count() && resolution.meta.found_with_a_counted_gap());
+    if !answers {
         return Err(incomplete_locator_error(&resolution).into());
     }
     let ref_count = resolution.refmap.as_ref().map(RefMap::len);
@@ -93,16 +95,16 @@ fn rooted_resolution(
     adapter: &dyn PlatformAdapter,
     query: &LocatorQuery,
     root_ref: &str,
-    request: &LocatorResolveRequest,
+    (request, rows): (&LocatorResolveRequest, Rows),
     context: &CommandContext,
 ) -> Result<LocatorResolution, AppError> {
     let (_, local_root_ref) = crate::refs::ref_token::resolve_ref_target(root_ref)?;
     let entry = crate::commands::helpers::load_ref_entry(root_ref, context)?;
-    crate::locator::live_locator::resolve_query_from(adapter, query, request, |deadline, _| {
+    resolve_query_from(adapter, query, request, rows, |attempt| {
         let read = read_saved_root(
             adapter,
             &entry,
-            deadline,
+            attempt.deadline,
             crate::RelationReadPolicy::None,
             |_, handle| {
                 let root = ObservationRoot::Element {
@@ -110,10 +112,17 @@ fn rooted_resolution(
                     entry: &entry,
                     root_ref: Some(&local_root_ref),
                 };
-                let observation =
-                    ObservationRequest::locator_for_root(query, request, root, deadline)
-                        .validate()?;
-                crate::tree::renderer_accessibility::observe_tree(adapter, root, &observation, None)
+                let attempt = AttemptRead {
+                    names: false,
+                    ..attempt
+                };
+                let observation = search_request(query, request, root, (rows, attempt));
+                crate::tree::renderer_accessibility::observe_tree(
+                    adapter,
+                    root,
+                    &observation.validate()?,
+                    None,
+                )
             },
             |tree| !selects_tokenless_entry(tree),
         )?;
@@ -181,6 +190,7 @@ fn format_response(
     }
     let total_matches = resolution.meta.total_matches;
     let truncated = resolution.meta.truncated;
+    let gaps = FindGaps::of(&resolution.meta);
     let roles_present = resolution.meta.roles_present;
     let matches = resolution
         .matches
@@ -190,6 +200,7 @@ fn format_response(
     if selection.answers_with_one_match() {
         let mut response = single_match_response(matches.into_iter().next(), query, roles_present);
         attach_snapshot_id(&mut response, snapshot_id);
+        gaps.attach(&mut response);
         return Ok(response);
     }
     let mut response = json!({
@@ -200,6 +211,7 @@ fn format_response(
     let is_empty = response["matches"].as_array().is_some_and(Vec::is_empty);
     attach_roles_present(&mut response, is_empty, query, roles_present);
     attach_snapshot_id(&mut response, snapshot_id);
+    gaps.attach(&mut response);
     Ok(response)
 }
 
@@ -341,6 +353,8 @@ mod tests {
                 complete: true,
                 selection_complete: true,
                 truncated: true,
+                rows_not_searched: 0,
+                changed_while_reading: 0,
                 roles_present: vec!["button".into()],
             },
         };

@@ -16,7 +16,7 @@ mod imp {
 
     #[cfg(test)]
     pub(crate) const NODE_ATTRIBUTE_COUNT: u64 = 25;
-    const TOTAL_ATTRIBUTE_COUNT: usize = 27;
+    const TOTAL_ATTRIBUTE_COUNT: usize = 28;
     const NAMES: [&str; TOTAL_ATTRIBUTE_COUNT] = [
         kAXRoleAttribute,
         kAXTitleAttribute,
@@ -45,6 +45,7 @@ mod imp {
         "AXCustomContent",
         "AXErrorMessageElements",
         "AXLinkedUIElements",
+        "AXChildren",
     ];
 
     struct AttributeNames {
@@ -143,16 +144,26 @@ mod imp {
         mask
     }
 
+    /// The element arrays a batch carries besides the evidence it was asked for.
+    #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+    pub(crate) struct BatchArrays {
+        pub(crate) relations: bool,
+        pub(crate) children: bool,
+    }
+
     pub(crate) fn safe_attribute_mask(
         requirements: EvidenceRequirements,
-        include_relations: bool,
+        arrays: BatchArrays,
     ) -> u32 {
         use crate::tree::properties::node_attribute_status::{
-            ERROR_MESSAGE_ELEMENTS, LINKED_UI_ELEMENTS, VALUE, attribute_bit,
+            CHILDREN, ERROR_MESSAGE_ELEMENTS, LINKED_UI_ELEMENTS, VALUE, attribute_bit,
         };
         let mut mask = attribute_mask(requirements) & !attribute_bit(VALUE);
-        if include_relations {
+        if arrays.relations {
             mask |= attribute_bit(ERROR_MESSAGE_ELEMENTS) | attribute_bit(LINKED_UI_ELEMENTS);
+        }
+        if arrays.children {
+            mask |= attribute_bit(CHILDREN);
         }
         mask
     }
@@ -258,7 +269,7 @@ pub(crate) use imp::NODE_ATTRIBUTE_COUNT;
 #[cfg(test)]
 pub(crate) use imp::attribute_mask;
 pub(crate) use imp::{
-    ValueReadMode, copy_node_attribute_values, requested_indices, safe_attribute_mask,
+    BatchArrays, ValueReadMode, copy_node_attribute_values, requested_indices, safe_attribute_mask,
     should_read_value,
 };
 

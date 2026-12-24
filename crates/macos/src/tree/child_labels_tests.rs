@@ -158,6 +158,7 @@ fn transient_child_label_error_degrades_name_to_unknown_and_incomplete() {
         NameEvidenceSinks {
             stats: &mut stats,
             usage: &mut usage,
+            ahead: None,
         },
     )
     .expect("a transient child-label read error must not abort the traversal");
@@ -167,16 +168,23 @@ fn transient_child_label_error_degrades_name_to_unknown_and_incomplete() {
 }
 
 #[cfg(target_os = "macos")]
+fn record_label_read(
+    error: i32,
+    stats: &mut agent_desktop_core::LocatorStats,
+) -> Result<(), agent_desktop_core::AdapterError> {
+    let read =
+        crate::tree::properties::node_attribute_read::NodeAttributeRead::failed(error, 1, false, 1);
+    assert!(!read.is_whole());
+    crate::tree::query::node_read::record_attribute_read(stats, &read)
+}
+
+#[cfg(target_os = "macos")]
 #[test]
 fn api_disabled_child_label_reads_still_fail_closed() {
     let mut stats = agent_desktop_core::LocatorStats::default();
 
-    let error = degrade_transient_read(
-        accessibility_sys::kAXErrorAPIDisabled,
-        "child_label.text",
-        &mut stats,
-    )
-    .expect_err("API disablement must abort the observation");
+    let error = record_label_read(accessibility_sys::kAXErrorAPIDisabled, &mut stats)
+        .expect_err("API disablement must abort the observation");
 
     assert_eq!(error.code, agent_desktop_core::ErrorCode::PermDenied);
 }
@@ -191,10 +199,7 @@ fn transient_child_label_errors_are_recorded_in_read_health() {
         accessibility_sys::kAXErrorCannotComplete,
         accessibility_sys::kAXErrorFailure,
     ] {
-        assert_eq!(
-            degrade_transient_read(error, "child_label.text", &mut stats).unwrap(),
-            (None, false)
-        );
+        assert!(record_label_read(error, &mut stats).is_ok());
     }
 
     assert_eq!(stats.reads.health.cannot_complete, 1);

@@ -157,6 +157,7 @@ fn read_node(
             deadline: context.deadline,
             child_plan,
             include_relations: false,
+            ahead: None,
         },
     )?;
     context

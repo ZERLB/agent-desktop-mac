@@ -158,6 +158,9 @@ fn body_for(result: &SnapshotResult, timing: PresentationTiming<'_>) -> Value {
     if let Some(note) = result.ref_limit_note() {
         body["ref_limit"] = note;
     }
+    if let Some(note) = result.changed_while_reading_note() {
+        body["changed_while_reading"] = note;
+    }
     if let Some(reason) = &result.identity_unproven {
         body["identity_unproven"] = json!(true);
         body["identity_unproven_reason"] = json!(reason);

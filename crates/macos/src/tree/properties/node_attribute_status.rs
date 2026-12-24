@@ -30,7 +30,8 @@ pub(crate) const INVALID: usize = 23;
 pub(crate) const CUSTOM_CONTENT: usize = 24;
 pub(crate) const ERROR_MESSAGE_ELEMENTS: usize = 25;
 pub(crate) const LINKED_UI_ELEMENTS: usize = 26;
-const READONLY_PROBE: usize = 27;
+pub(crate) const CHILDREN: usize = 27;
+const READONLY_PROBE: usize = 28;
 const ATTRIBUTE_COUNT: usize = 25;
 
 const ROLE_MASK: u32 = bit(ROLE) | bit(SUBROLE);

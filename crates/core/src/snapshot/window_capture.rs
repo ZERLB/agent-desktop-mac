@@ -221,15 +221,17 @@ fn observe_application(
     let options = opts.with_ref_identity_bounds();
     let mut request = ObservationRequest::snapshot(&options, deadline).validate()?;
     request.observation_mode.visible_rows = visible_rows;
-    crate::tree::renderer_accessibility::observe_tree(
-        adapter,
-        ObservationRoot::Application {
-            app,
-            surface: opts.surface,
-        },
-        &request,
-        None,
-    )
+    super::settled_read::settled(deadline, || {
+        crate::tree::renderer_accessibility::observe_tree(
+            adapter,
+            ObservationRoot::Application {
+                app,
+                surface: opts.surface,
+            },
+            &request,
+            None,
+        )
+    })
 }
 
 /// The whole-window read that proves tokenless refs, or why it cannot.
@@ -256,12 +258,14 @@ fn observe_window(
     let observation_options = opts.with_ref_identity_bounds();
     let mut request = ObservationRequest::snapshot(&observation_options, deadline).validate()?;
     request.observation_mode.visible_rows = visible_rows;
-    crate::tree::renderer_accessibility::observe_tree(
-        adapter,
-        ObservationRoot::Window(window),
-        &request,
-        None,
-    )
+    super::settled_read::settled(deadline, || {
+        crate::tree::renderer_accessibility::observe_tree(
+            adapter,
+            ObservationRoot::Window(window),
+            &request,
+            None,
+        )
+    })
 }
 
 /// Whether the presentation allocation builds from this observation keeps an

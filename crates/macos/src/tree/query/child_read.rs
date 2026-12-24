@@ -2,6 +2,7 @@ use crate::tree::AXElement;
 use agent_desktop_core::Deadline;
 
 use super::{
+    batched_children::BatchedChildren,
     child_page::{
         PrefixReadError, is_absent_for_read, is_absent_leaf_prefix, is_leaf_children_read,
         read_paged_prefix,
@@ -86,8 +87,10 @@ impl ChildRead {
 #[cfg(target_os = "macos")]
 mod imp {
     use super::super::{
-        child_page::copy_page, child_read_budget::ChildReadBudget,
+        child_page::copy_page,
+        child_read_budget::ChildReadBudget,
         child_read_telemetry as telemetry,
+        child_source::{CANONICAL_CHILDREN, read_resilient},
     };
     use super::*;
     use crate::tree::properties::ax_absence;
@@ -99,13 +102,18 @@ mod imp {
         element: &AXElement,
         role: Option<&str>,
         budget: ChildReadBudget,
+        batched: &BatchedChildren,
         deadline: Deadline,
     ) -> ChildRead {
-        super::super::child_source::read_resilient(
-            crate::tree::properties::element::child_attributes(role),
-            deadline,
-            |attribute| read_attribute_children_for(element, attribute, role, budget, deadline),
-        )
+        let mut batched = batched.as_read(role, budget);
+        let attributes = crate::tree::properties::element::child_attributes(role);
+        read_resilient(attributes, deadline, |attribute| {
+            batched
+                .take_if(|_| attribute == CANONICAL_CHILDREN)
+                .unwrap_or_else(|| {
+                    read_attribute_children_for(element, attribute, role, budget, deadline)
+                })
+        })
     }
 
     pub(crate) fn read_child_at(
@@ -114,7 +122,7 @@ mod imp {
         index: usize,
         deadline: Deadline,
     ) -> ChildRead {
-        let base = super::super::child_source::read_resilient(
+        let base = read_resilient(
             crate::tree::properties::element::child_attributes(role),
             deadline,
             |attribute| read_attribute_child_at_for(element, attribute, role, index, deadline),
@@ -360,6 +368,7 @@ mod imp {
         _element: &AXElement,
         _role: Option<&str>,
         _budget: ChildReadBudget,
+        _batched: &BatchedChildren,
         _deadline: Deadline,
     ) -> ChildRead {
         ChildRead::empty(true)

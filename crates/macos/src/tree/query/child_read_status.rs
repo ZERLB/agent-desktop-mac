@@ -6,6 +6,8 @@ pub(crate) struct ChildReadStatus {
     pub(crate) api_disabled: bool,
     pub(crate) count_changed: bool,
     pub(crate) cursor_stalled: bool,
+    pub(crate) rows_unread: u64,
+    pub(crate) rows_read: u64,
 }
 
 impl ChildReadStatus {
@@ -21,5 +23,7 @@ impl ChildReadStatus {
         self.api_disabled |= other.api_disabled;
         self.count_changed |= other.count_changed;
         self.cursor_stalled |= other.cursor_stalled;
+        self.rows_unread += other.rows_unread;
+        self.rows_read += other.rows_read;
     }
 }

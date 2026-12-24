@@ -2,10 +2,10 @@ use super::incomplete_error::{
     IncompleteLocator, has_deterministic_limit, has_transient_incompleteness,
 };
 use super::{
-    LocatorResolution, LocatorResolveRequest, LocatorStats, ObservationRequest, ObservationRoot,
-    ObservedObservation, validate_query, validate_request,
+    LocatorResolution, LocatorResolveRequest, LocatorStats, ObservationRoot, ObservedObservation,
+    long_lists::Rows, validate_query, validate_request, window_churn::WindowChurn,
 };
-use crate::{AppError, adapter::PlatformAdapter, locator::LocatorQuery};
+use crate::{AppError, adapter::PlatformAdapter, locator::LocatorQuery, wait::deadline::now};
 use serde_json::json;
 use std::time::{Duration, Instant};
 
@@ -15,26 +15,44 @@ pub fn resolve_query(
     root: ObservationRoot<'_>,
     request: &LocatorResolveRequest,
 ) -> Result<LocatorResolution, AppError> {
-    resolve_query_from(adapter, query, request, |deadline, read_names| {
-        let mut observation_request =
-            ObservationRequest::locator_for_root(query, request, root, deadline);
-        if read_names {
-            observation_request = observation_request.with_positional_name_evidence();
-        }
-        let observation_request = observation_request.validate()?;
-        crate::tree::renderer_accessibility::observe_tree(adapter, root, &observation_request, None)
-            .map(ObservedObservation::whole)
-    })
+    super::long_lists::resolve_query_over(adapter, query, root, request, Rows::All)
+}
+
+/// How one attempt at a search reads the window.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct AttemptRead {
+    pub(crate) deadline: crate::Deadline,
+    /// Names too, to tell elements without a token apart.
+    pub(crate) names: bool,
+    pub(crate) stop_on_change: bool,
 }
 
 /// Resolves a query over trees the caller observes. A caller that already holds
 /// the read its root resolution took hands that same tree back here, so the refs
 /// it publishes are proven by one observation rather than by a second one.
+/// `rows` says which rows of long lists those trees hold, and whether an answer
+/// may leave part of the window out, as long as it counts it. Such an answer is
+/// the last resort: it is given when no attempt could read the window whole.
 pub(crate) fn resolve_query_from(
     adapter: &dyn PlatformAdapter,
     query: &LocatorQuery,
     request: &LocatorResolveRequest,
-    mut observe: impl FnMut(crate::Deadline, bool) -> Result<ObservedObservation, AppError>,
+    rows: Rows,
+    observe: impl FnMut(AttemptRead) -> Result<ObservedObservation, AppError>,
+) -> Result<LocatorResolution, AppError> {
+    let mut found = None;
+    match resolve_attempts(adapter, query, request, (rows, &mut found), observe) {
+        Err(error) if error.code() == crate::ErrorCode::Timeout.as_str() => found.ok_or(error),
+        outcome => outcome,
+    }
+}
+
+fn resolve_attempts(
+    adapter: &dyn PlatformAdapter,
+    query: &LocatorQuery,
+    request: &LocatorResolveRequest,
+    (rows, found): (Rows, &mut Option<LocatorResolution>),
+    mut observe: impl FnMut(AttemptRead) -> Result<ObservedObservation, AppError>,
 ) -> Result<LocatorResolution, AppError> {
     validate_query(query)?;
     validate_request(request)?;
@@ -42,6 +60,7 @@ pub(crate) fn resolve_query_from(
     let deadline = request.deadline;
     let mut aggregate = LocatorStats::default();
     let mut last_incomplete = None;
+    let mut churn = WindowChurn::default();
     let mut selection_retry_used = false;
     let mut read_positional_names = false;
     let target = AttemptTarget {
@@ -50,15 +69,21 @@ pub(crate) fn resolve_query_from(
         request,
     };
     loop {
-        let remaining = deadline.remaining();
-        if remaining.is_zero() {
+        if deadline.remaining().is_zero() {
             return Err(
                 IncompleteLocator::Deadline(deadline, &aggregate, last_incomplete)
                     .error()
                     .into(),
             );
         }
-        match observe(observation_deadline(request), read_positional_names).and_then(|observed| {
+        let attempt_started = now();
+        let read_by = observation_deadline(request);
+        let attempt = AttemptRead {
+            deadline: read_by,
+            names: read_positional_names,
+            stop_on_change: !churn.loses_the_same() && rows.can_be_read_again(read_by.remaining()),
+        };
+        match observe(attempt).and_then(|observed| {
             resolve_observed_attempt(target, observed, !read_positional_names, &mut aggregate)
         }) {
             Ok(AttemptOutcome::RetryWithNames(stats)) => {
@@ -72,11 +97,23 @@ pub(crate) fn resolve_query_from(
                 {
                     return Err(IncompleteLocator::Search(&resolution).error().into());
                 }
+                let took = now().saturating_duration_since(attempt_started);
+                churn.note(&resolution.stats, took);
+                let partial = rows.partial_answer(&resolution);
+                let time_is_up =
+                    rows.may_stay_unread() && observation_deadline(request).remaining() < took;
+                let last_attempt = partial.ends_the_search(attempt.stop_on_change)
+                    || time_is_up
+                    || churn.outpaces_reading();
                 if !resolution.meta.selection_complete
                     && has_transient_incompleteness(&resolution.stats)
+                    && !last_attempt
                 {
                     last_incomplete = Some(incomplete_evidence(&resolution));
                     aggregate.merge_attempt(&resolution.stats);
+                    if partial.is_usable() {
+                        *found = Some(resolution);
+                    }
                     if deadline.is_expired() {
                         return Err(IncompleteLocator::Deadline(
                             deadline,
@@ -86,11 +123,13 @@ pub(crate) fn resolve_query_from(
                         .error()
                         .into());
                     }
-                    let remaining = deadline.remaining();
-                    crate::wait::deadline::sleep(remaining.min(Duration::from_millis(10)));
+                    deadline.pause(RETRY_PAUSE);
                     continue;
                 }
-                if !resolution.meta.selection_complete && requires_authoritative_result(request) {
+                if !resolution.meta.selection_complete
+                    && !partial.is_usable()
+                    && requires_authoritative_result(request)
+                {
                     return Err(IncompleteLocator::Search(&resolution).error().into());
                 }
                 aggregate.merge_attempt(&resolution.stats);
@@ -111,13 +150,14 @@ pub(crate) fn resolve_query_from(
                     "code": error.code.as_str(),
                     "details": error.details,
                 }));
-                let remaining = deadline.remaining();
-                crate::wait::deadline::sleep(remaining.min(Duration::from_millis(10)));
+                deadline.pause(RETRY_PAUSE);
             }
             Err(error) => return Err(error),
         }
     }
 }
+
+const RETRY_PAUSE: Duration = Duration::from_millis(10);
 
 fn requires_authoritative_result(request: &LocatorResolveRequest) -> bool {
     request.materialization == super::LocatorMaterialization::SelectedMatches
@@ -209,7 +249,7 @@ fn resolve_observed_attempt(
     Ok(AttemptOutcome::Resolved(resolution))
 }
 
-fn observation_deadline(request: &LocatorResolveRequest) -> crate::Deadline {
+pub(super) fn observation_deadline(request: &LocatorResolveRequest) -> crate::Deadline {
     if request.materialization != super::LocatorMaterialization::SelectedMatches {
         return request.deadline;
     }

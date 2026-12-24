@@ -1,28 +1,27 @@
 #[cfg(target_os = "macos")]
 mod imp {
-    use crate::{
-        tree::properties::cf_type::created_cf_array,
-        tree::{
-            NodeAttrs,
-            ax_element::AXElement,
-            element_bounds::rect_from_parts,
-            properties::{
-                ax_value, custom_content, expandable,
-                node_attr_states::NodeAttrStates,
-                node_attribute_decode,
-                node_attribute_names::copy_node_attribute_values,
-                node_attribute_read::NodeAttributeRead,
-                node_attribute_status::{
-                    AX_DOM_IDENTIFIER, AX_IDENTIFIER, CUSTOM_CONTENT, HORIZONTAL_SCROLLBAR,
-                    INVALID, LABEL, NodeAttributeStatus, ROLE, SUBROLE, VALUE, VERTICAL_SCROLLBAR,
-                },
-                node_attrs::{parse_bool_attr, parse_enabled},
-                node_control_states::NodeControlStates,
-                node_identifiers::NodeIdentifiers,
-                node_semantic_states::NodeSemanticStates,
-                relations::{self, RawNodeRelations},
+    use crate::tree::{
+        NodeAttrs,
+        ax_element::AXElement,
+        element_bounds::rect_from_parts,
+        properties::{
+            ax_value, custom_content, expandable,
+            node_attr_states::NodeAttrStates,
+            node_attribute_batch::{self, BatchCost},
+            node_attribute_decode,
+            node_attribute_names::BatchArrays,
+            node_attribute_read::NodeAttributeRead,
+            node_attribute_status::{
+                AX_DOM_IDENTIFIER, AX_IDENTIFIER, CHILDREN, CUSTOM_CONTENT, HORIZONTAL_SCROLLBAR,
+                INVALID, LABEL, NodeAttributeStatus, ROLE, SUBROLE, VALUE, VERTICAL_SCROLLBAR,
             },
+            node_attrs::{parse_bool_attr, parse_enabled},
+            node_control_states::NodeControlStates,
+            node_identifiers::NodeIdentifiers,
+            node_semantic_states::NodeSemanticStates,
+            relations::{self, RawNodeRelations},
         },
+        query::batched_children::BatchedChildren,
     };
     use accessibility_sys::{
         kAXDescriptionAttribute, kAXErrorCannotComplete, kAXErrorFailure, kAXErrorSuccess,
@@ -34,37 +33,26 @@ mod imp {
         element: &AXElement,
         requirements: EvidenceRequirements,
         value_mode: crate::tree::properties::node_attribute_names::ValueReadMode,
-        include_relations: bool,
+        arrays: BatchArrays,
         deadline: agent_desktop_core::Deadline,
         usage: &mut crate::tree::observation_usage::ObservationUsage,
     ) -> NodeAttributeRead {
         let mask = crate::tree::properties::node_attribute_names::safe_attribute_mask(
             requirements,
-            include_relations,
+            arrays,
         );
-        let mut requested_count = u64::from(mask.count_ones());
         if crate::tree::locator_deadline::remaining(deadline).is_err() {
-            return NodeAttributeRead::failed(kAXErrorCannotComplete, requested_count, true, 1);
+            let requested = u64::from(mask.count_ones());
+            return NodeAttributeRead::failed(kAXErrorCannotComplete, requested, true, 1);
         }
-        let (batch_error, batch_result) = copy_node_attribute_values(element, mask, deadline);
-        if batch_error != kAXErrorSuccess || batch_result.is_null() {
-            if !batch_result.is_null() {
-                drop(created_cf_array(batch_result));
+        let mut cost = BatchCost::default();
+        let batch = match node_attribute_batch::copy(element, mask, deadline, &mut cost) {
+            Ok(batch) => batch,
+            Err(error) => {
+                return NodeAttributeRead::failed(error, cost.attributes, false, cost.requests);
             }
-            let err = if batch_error == kAXErrorSuccess {
-                kAXErrorFailure
-            } else {
-                batch_error
-            };
-            return NodeAttributeRead::failed(err, requested_count, false, 1);
-        }
-        let Some(attributes) = created_cf_array(batch_result) else {
-            return NodeAttributeRead::failed(kAXErrorFailure, requested_count, false, 1);
         };
-        if attributes.len() as u64 != requested_count {
-            return NodeAttributeRead::failed(kAXErrorFailure, requested_count, false, 1);
-        }
-        let mut batch_reads = 1;
+        let (mut batch_reads, mut requested_count) = (cost.requests, cost.attributes);
         let mut fallback_reads = 0;
 
         let mut texts: [Option<String>; 17] = Default::default();
@@ -76,12 +64,18 @@ mod imp {
         let mut subrole = None;
         let (mut invalid, mut raw_relations) = (None, RawNodeRelations::default());
         let mut described_by = None;
+        let mut children = BatchedChildren::default();
         let mut status = NodeAttributeStatus::default();
         let mut deadline_exhausted = false;
-        for (index, item) in crate::tree::properties::node_attribute_names::requested_indices(mask)
-            .zip(attributes.into_iter())
+        for (index, item) in
+            crate::tree::properties::node_attribute_names::requested_indices(batch.mask)
+                .zip(batch.values.into_iter())
         {
             if relations::decode_relation_slot(index, &item, &mut raw_relations) {
+                continue;
+            }
+            if index == CHILDREN {
+                children = BatchedChildren::decode(&item);
                 continue;
             }
             let bar = match index {
@@ -307,6 +301,7 @@ mod imp {
             },
             status,
             relations: raw_relations,
+            children,
         }
     }
 

@@ -23,6 +23,9 @@ pub struct SnapshotResult {
     pub identity_unproven: Option<String>,
     /// How many refs were left out because one ref map could not hold them.
     pub refs_omitted: usize,
+    /// How many times the application changed the window during this read, so
+    /// that elements are missing from the tree.
+    pub changes_while_reading: u64,
 }
 
 impl SnapshotResult {
@@ -144,6 +147,7 @@ pub(crate) fn build_for_owners(
     })?;
     let identity_unproven = capture.identity_unproven.clone();
     let (mut raw_tree, complete, nodes_observed, observed) = capture.into_parts()?;
+    let changes_while_reading = settled_read::changes(&observed);
     if opts.skeleton {
         grid_collapse::collapse_grids(&mut raw_tree);
     }
@@ -183,6 +187,7 @@ pub(crate) fn build_for_owners(
         nodes_observed,
         identity_unproven,
         refs_omitted: 0,
+        changes_while_reading,
     })
 }
 
@@ -297,6 +302,7 @@ pub mod presentation;
 pub(crate) mod ref_limit;
 pub(crate) mod ref_owner_observation;
 pub(crate) mod relations;
+pub(crate) mod settled_read;
 pub(crate) mod since;
 pub(crate) mod snapshot_owner;
 pub(crate) mod snapshot_ref;

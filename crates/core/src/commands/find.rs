@@ -252,6 +252,9 @@ fn collect_snapshot_matches(
     false
 }
 
+#[path = "find_gaps.rs"]
+mod find_gaps;
+
 #[path = "find_live.rs"]
 mod live;
 

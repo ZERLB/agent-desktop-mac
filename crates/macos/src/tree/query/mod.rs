@@ -1,4 +1,5 @@
 mod arena;
+pub(crate) mod batched_children;
 mod child_page;
 pub(crate) mod child_read;
 pub(crate) mod child_read_budget;
@@ -12,6 +13,7 @@ mod node_evidence;
 pub(crate) mod node_read;
 pub(crate) mod node_read_context;
 pub(crate) mod popup_children;
+pub(crate) mod read_ahead;
 pub(crate) mod read_error;
 mod renderer_verdict;
 pub(crate) mod table_axes;

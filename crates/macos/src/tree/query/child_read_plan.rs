@@ -7,6 +7,7 @@ pub(crate) struct ChildReadPlan {
     logical_depth: Option<u8>,
     max_logical_depth: u8,
     pub(crate) visible_rows: bool,
+    pub(crate) batched: bool,
 }
 
 impl ChildReadPlan {
@@ -17,6 +18,7 @@ impl ChildReadPlan {
             logical_depth: None,
             max_logical_depth: u8::MAX,
             visible_rows: false,
+            batched: false,
         }
     }
 
@@ -32,11 +34,20 @@ impl ChildReadPlan {
             logical_depth: Some(logical_depth),
             max_logical_depth,
             visible_rows: false,
+            batched: false,
         }
     }
 
     pub(crate) fn with_visible_rows(mut self, visible_rows: bool) -> Self {
         self.visible_rows = visible_rows;
+        self
+    }
+
+    /// Lets the children travel with the element's attributes. Not at a
+    /// boundary, where their number is all that is wanted and a whole list
+    /// would be read to be thrown away.
+    pub(crate) fn with_batched_children(mut self, batched: bool) -> Self {
+        self.batched = batched && !self.beyond_boundary(false);
         self
     }
 
@@ -99,6 +110,16 @@ mod tests {
         let within = plan.max_elements(true, true);
         assert_eq!(within.max_elements, 128);
         assert!(!within.boundary);
+    }
+
+    #[test]
+    fn children_travel_with_the_attributes_only_short_of_the_boundary() {
+        let plan = |depth| ChildReadPlan::boundary_aware(128, 0, depth, 3);
+
+        assert!(plan(2).with_batched_children(true).batched);
+        assert!(!plan(3).with_batched_children(true).batched);
+        assert!(!plan(2).with_batched_children(false).batched);
+        assert!(ChildReadPlan::load(128).with_batched_children(true).batched);
     }
 
     #[test]

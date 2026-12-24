@@ -23,7 +23,14 @@ pub struct LocatorLimitStats {
     pub child_label_hits: u64,
     pub text_hits: u64,
     pub depth_hits: u64,
+    /// Children that no longer matched their parent's list when they were read:
+    /// the count changed during the read, or a listed child was gone.
     pub child_count_changes: u64,
+    /// Rows of long lists this read left out: those off screen, when only the
+    /// rows on screen were asked for, and those the deadline came before.
+    pub rows_unread: u64,
+    /// Rows it did read of those same lists.
+    pub rows_read: u64,
 }
 
 impl LocatorLimitStats {
@@ -35,6 +42,8 @@ impl LocatorLimitStats {
         self.text_hits += other.text_hits;
         self.depth_hits += other.depth_hits;
         self.child_count_changes += other.child_count_changes;
+        self.rows_unread += other.rows_unread;
+        self.rows_read += other.rows_read;
     }
 }
 

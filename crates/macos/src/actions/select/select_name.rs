@@ -125,6 +125,7 @@ fn candidate_read(
                 0,
             ),
             include_relations: false,
+            ahead: None,
         },
     )?;
     if read.invalid_element {

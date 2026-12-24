@@ -4,6 +4,7 @@ use super::{
     compiled_clause::{CompiledClause, compile_clauses},
     early_stop::matches_needed,
     evaluation_buffers::EvaluationBuffers,
+    long_lists::unread_rows,
     match_verdict::MatchVerdict,
     materialize::{materialize_refmap, ref_entry},
     predicate::{normalize_query, self_text_verdict, self_verdict},
@@ -153,8 +154,24 @@ pub(super) fn evaluate_locator_tree_in(
                     )
                 })
         });
-    let truncated =
-        truncated || (matches!(request.selection, super::LocatorSelection::Limit(_)) && !complete);
+    let rows_not_searched = if selection_complete {
+        0
+    } else {
+        let settled_by = matches_needed(request.selection)
+            .filter(|needed| matched_indices.len() >= *needed as usize)
+            .and(selected_matches.last())
+            .map(|last| last.document_order as usize);
+        unread_rows(&tree, settled_by)
+    };
+    let changed_while_reading = if selection_complete {
+        0
+    } else {
+        stats.traversal.limits.child_count_changes
+    };
+    let truncated = truncated
+        || rows_not_searched > 0
+        || changed_while_reading > 0
+        || (matches!(request.selection, super::LocatorSelection::Limit(_)) && !complete);
     Ok((
         LocatorResolution {
             matches: selected_matches,
@@ -165,6 +182,8 @@ pub(super) fn evaluate_locator_tree_in(
                 complete,
                 selection_complete,
                 truncated,
+                rows_not_searched,
+                changed_while_reading,
                 roles_present,
             },
         },

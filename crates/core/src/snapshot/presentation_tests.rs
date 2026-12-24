@@ -28,6 +28,7 @@ fn form(value: &str) -> SnapshotResult {
         nodes_observed: 1,
         identity_unproven: None,
         refs_omitted: 0,
+        changes_while_reading: 0,
     }
 }
 

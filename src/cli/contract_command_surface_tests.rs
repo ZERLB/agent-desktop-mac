@@ -7,6 +7,7 @@ const NON_COMMAND_MODULES: &[&str] = &[
     "combo",
     "escape_route",
     "execute_by_ref",
+    "find_gaps",
     "find_live",
     "helpers",
     "helpers_test_support",

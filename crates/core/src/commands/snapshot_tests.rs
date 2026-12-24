@@ -374,6 +374,7 @@ fn an_unproven_capture_is_flagged_in_the_payload() {
         nodes_observed: 1,
         identity_unproven: None,
         refs_omitted: 0,
+        changes_while_reading: 0,
     };
     let proven = present_json(&result);
     assert!(proven.get("identity_unproven").is_none());

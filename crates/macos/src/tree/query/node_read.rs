@@ -35,23 +35,27 @@ pub(crate) fn read_node(
         deadline,
         child_plan,
         include_relations,
+        mut ahead,
     } = context;
     crate::tree::locator_deadline::remaining(deadline)?;
-    let read = crate::tree::properties::element::fetch_node_attrs_with_status_for(
-        element,
-        requirements,
-        value_mode,
-        include_relations,
-        deadline,
-        usage,
-    );
-    record_attribute_read(stats, &read.metrics, &read.status);
-    stats.semantic_reads.settable_reads += read.metrics.settable_reads;
-    stats.reads.health.deadline_exhausted += u64::from(read.metrics.deadline_exhausted);
-    stats.traversal.limits.text_hits += read.status.text_truncations;
-    if read.status.api_disabled {
-        return Err(permission_error("attributes"));
-    }
+    let read = match ahead.as_mut().and_then(|ahead| ahead.take(element)) {
+        Some(read) => read,
+        None => {
+            let read = crate::tree::properties::element::fetch_node_attrs_with_status_for(
+                element,
+                requirements,
+                value_mode,
+                crate::tree::properties::node_attribute_names::BatchArrays {
+                    relations: include_relations,
+                    children: child_plan.batched,
+                },
+                deadline,
+                usage,
+            );
+            record_attribute_read(stats, &read)?;
+            read
+        }
+    };
     let raw_role = read.attrs.role.as_deref();
     let (token, raw_token) = crate::tree::resolve::retained::capture_with_raw(element, deadline)
         .ok()
@@ -148,8 +152,13 @@ pub(crate) fn read_node(
     )
     .unwrap_or_else(|| {
         let role = attrs.role.as_deref();
-        let children =
-            crate::tree::query::child_read::read_children(element, role, budget, deadline);
+        let children = crate::tree::query::child_read::read_children(
+            element,
+            role,
+            budget,
+            &read.children,
+            deadline,
+        );
         crate::tree::query::table_axes::rows_only(element, role, children, deadline)
     });
     let child_read = crate::tree::query::popup_children::attach(
@@ -165,6 +174,8 @@ pub(crate) fn read_node(
     stats.reads.health.deadline_exhausted += child_read.status.health.deadline_exhausted;
     stats.traversal.limits.child_count_changes += u64::from(child_read.status.count_changed);
     stats.traversal.limits.child_hits += u64::from(child_read.status.cursor_stalled);
+    stats.traversal.limits.rows_unread += child_read.status.rows_unread;
+    stats.traversal.limits.rows_read += child_read.status.rows_read;
     if child_read.status.api_disabled {
         return Err(permission_error("children"));
     }
@@ -188,6 +199,7 @@ pub(crate) fn read_node(
             crate::tree::child_labels::NameEvidenceSinks {
                 stats: &mut *stats,
                 usage: &mut *usage,
+                ahead: ahead.filter(|_| !budget.boundary),
             },
         )?
     } else {
@@ -305,16 +317,25 @@ fn permission_error(phase: &str) -> AdapterError {
     .with_details(json!({ "kind": "locator_api_disabled", "phase": phase }))
 }
 
-fn record_attribute_read(
+/// Adds what one element's attributes cost to the walk's totals, and stops the
+/// walk when accessibility is off.
+pub(crate) fn record_attribute_read(
     stats: &mut LocatorStats,
-    metrics: &crate::tree::properties::node_attribute_metrics::NodeAttributeMetrics,
-    status: &crate::tree::properties::node_attribute_status::NodeAttributeStatus,
-) {
+    read: &crate::tree::properties::node_attribute_read::NodeAttributeRead,
+) -> Result<(), AdapterError> {
+    let (metrics, status) = (&read.metrics, &read.status);
     stats.reads.counts.attribute_batches += metrics.batch_reads;
     stats.reads.counts.attributes_requested += metrics.requested_count;
     stats.reads.counts.fallback_reads += metrics.fallback_reads;
     stats.reads.health.cannot_complete += u64::from(status.cannot_complete);
     stats.reads.health.native_read_failures += status.native_read_failures;
+    stats.reads.health.deadline_exhausted += u64::from(metrics.deadline_exhausted);
+    stats.semantic_reads.settable_reads += metrics.settable_reads;
+    stats.traversal.limits.text_hits += status.text_truncations;
+    if status.api_disabled {
+        return Err(permission_error("attributes"));
+    }
+    Ok(())
 }
 
 #[cfg(test)]

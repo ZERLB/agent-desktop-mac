@@ -22,6 +22,7 @@ mod locator_selection;
 mod locator_stats;
 #[cfg(test)]
 mod locator_stats_tests;
+mod long_lists;
 mod match_verdict;
 mod materialize;
 mod observation_budget;
@@ -40,6 +41,7 @@ mod resolve;
 mod select;
 mod selection_completeness;
 mod validate;
+mod window_churn;
 
 pub use cardinality::{classify_query_result, require_unique};
 pub use early_stop::EarlyStop;
@@ -63,6 +65,7 @@ pub use locator_stats::{
     LocatorReadHealth, LocatorReadStats, LocatorSemanticReadStats, LocatorStats,
     LocatorTraversalStats,
 };
+pub(crate) use long_lists::{Rows, resolve_by_rows, resolve_query_over, search_request};
 pub(crate) use materialize::ref_entry as materialize_ref_entry;
 pub(crate) use materialize::selects_tokenless_entry;
 pub use observation_budget::ObservationBudget;
@@ -76,7 +79,7 @@ pub use observed_subtree::ObservedSubtree;
 pub use observed_tree::ObservedTree;
 pub use ref_evidence_requirements::RefEvidenceRequirements;
 pub use resolve::resolve_query;
-pub(crate) use resolve::resolve_query_from;
+pub(crate) use resolve::{AttemptRead, resolve_query_from};
 pub use validate::{validate_query, validate_request};
 
 #[cfg(test)]

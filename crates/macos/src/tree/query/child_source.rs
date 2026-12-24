@@ -17,7 +17,7 @@ impl ChildIndices {
     }
 }
 
-const CANONICAL_CHILDREN: &str = "AXChildren";
+pub(super) const CANONICAL_CHILDREN: &str = "AXChildren";
 const READ_ATTEMPTS: usize = 3;
 
 pub(crate) fn read_resilient(

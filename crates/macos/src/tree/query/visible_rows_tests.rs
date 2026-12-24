@@ -38,3 +38,14 @@ fn header_slot_decides_the_source_index_a_ref_path_addresses() {
     assert_eq!(plain.index_of(0), 100);
     assert_eq!(plain.index_of(2), 102);
 }
+
+#[test]
+fn only_a_list_of_many_rows_is_what_the_time_went_on() {
+    use super::is_long_list;
+    for role in ["AXTable", "AXOutline", "AXList"] {
+        assert!(is_long_list(Some(role), 100), "{role}");
+        assert!(!is_long_list(Some(role), 99), "{role}");
+    }
+    assert!(!is_long_list(Some("AXGroup"), 5_000));
+    assert!(!is_long_list(None, 5_000));
+}

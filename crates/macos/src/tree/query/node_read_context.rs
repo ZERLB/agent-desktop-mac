@@ -7,4 +7,5 @@ pub(crate) struct NodeReadContext<'a> {
     pub(crate) deadline: agent_desktop_core::Deadline,
     pub(crate) child_plan: super::child_read_plan::ChildReadPlan,
     pub(crate) include_relations: bool,
+    pub(crate) ahead: Option<&'a mut super::read_ahead::ReadAhead>,
 }

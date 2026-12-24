@@ -1,11 +1,20 @@
 use crate::tree::AXElement;
-use agent_desktop_core::Deadline;
+use crate::tree::properties::{
+    node_attribute_names::{BatchArrays, ValueReadMode},
+    node_attribute_read::NodeAttributeRead,
+    node_attribute_status::{ROLE, SUBROLE, TITLE, VALUE},
+};
+use crate::tree::query::node_read::record_attribute_read;
+use agent_desktop_core::{Deadline, EvidenceRequirements};
 
 pub(crate) const MAX_LABEL_ELEMENTS: usize = 5;
 
 pub(crate) struct NameEvidenceSinks<'a> {
     pub(crate) stats: &'a mut agent_desktop_core::LocatorStats,
     pub(crate) usage: &'a mut crate::tree::observation_usage::ObservationUsage,
+    /// Where to leave what is read of a child, when the walk is about to visit
+    /// that child too.
+    pub(crate) ahead: Option<&'a mut crate::tree::query::read_ahead::ReadAhead>,
 }
 
 pub(crate) fn complete_name_evidence_with_deadline(
@@ -47,7 +56,6 @@ fn has_name_without_child_content(evidence: &agent_desktop_core::NameEvidence) -
     .any(|value| value.is_some_and(|value| !value.trim().is_empty()))
 }
 
-#[cfg(target_os = "macos")]
 fn label_from_children(
     children: &[AXElement],
     deadline: Deadline,
@@ -58,51 +66,40 @@ fn label_from_children(
     let capped = children.len() > MAX_LABEL_ELEMENTS;
     let mut reads_complete = true;
     for child in children.iter().take(MAX_LABEL_ELEMENTS) {
-        let (role, role_complete) = timed_string(child, "AXRole", deadline, sinks)?;
-        reads_complete &= role_complete;
-        match role.as_deref() {
+        let read = sinks.read(child, deadline)?;
+        reads_complete &= !read.status.field_unknown(ROLE);
+        match read.attrs.role.as_deref() {
             Some("AXStaticText") => {
-                let (subrole, subrole_complete) =
-                    timed_string(child, "AXSubrole", deadline, sinks)?;
-                reads_complete &= subrole_complete;
-                if subrole.as_deref() != Some("AXSecureTextField") {
-                    reads_complete &= push_static_text(&mut labels, child, deadline, sinks)?;
-                }
+                reads_complete &= push_static_text(&mut labels, &read);
+                sinks.keep(child, read);
             }
             Some("AXCell") | Some("AXGroup") => {
-                let (title, title_complete) = timed_string(child, "AXTitle", deadline, sinks)?;
-                reads_complete &= title_complete;
-                if let Some(title) = title {
-                    labels.push(title);
-                }
+                reads_complete &= !read.status.field_unknown(TITLE);
+                labels.extend(read.attrs.name_evidence.native_title.clone());
                 let grandchildren = crate::tree::query::child_read::read_children(
                     child,
-                    role.as_deref(),
+                    read.attrs.role.as_deref(),
                     crate::tree::query::child_read_budget::ChildReadBudget::inferred(
                         MAX_LABEL_ELEMENTS,
                     ),
+                    &read.children,
                     deadline,
                 );
+                sinks.keep(child, read);
                 record_child_read(&grandchildren, sinks.stats)?;
                 reads_complete &= grandchildren.complete
                     && !grandchildren.truncated()
                     && !grandchildren.status.invalid_element;
                 for grandchild in grandchildren.elements {
-                    let (role, role_complete) =
-                        timed_string(&grandchild, "AXRole", deadline, sinks)?;
-                    reads_complete &= role_complete;
-                    if role.as_deref() == Some("AXStaticText") {
-                        let (subrole, subrole_complete) =
-                            timed_string(&grandchild, "AXSubrole", deadline, sinks)?;
-                        reads_complete &= subrole_complete;
-                        if subrole.as_deref() != Some("AXSecureTextField") {
-                            reads_complete &=
-                                push_static_text(&mut labels, &grandchild, deadline, sinks)?;
-                        }
+                    let read = sinks.read(&grandchild, deadline)?;
+                    reads_complete &= !read.status.field_unknown(ROLE);
+                    if read.attrs.role.as_deref() == Some("AXStaticText") {
+                        reads_complete &= push_static_text(&mut labels, &read);
                     }
+                    sinks.keep(&grandchild, read);
                 }
             }
-            _ => {}
+            _ => sinks.keep(child, read),
         }
     }
     let (label, join_complete) = join_unique_labels(labels, sinks.usage);
@@ -115,91 +112,67 @@ fn label_read_completeness(reads_complete: bool, capped: bool, label_found: bool
     reads_complete && (!capped || !label_found)
 }
 
-#[cfg(target_os = "macos")]
-fn timed_string(
-    element: &AXElement,
-    attribute: &str,
-    deadline: Deadline,
-    sinks: &mut NameEvidenceSinks<'_>,
-) -> Result<(Option<String>, bool), agent_desktop_core::AdapterError> {
-    sinks.stats.semantic_reads.child_label_reads += 1;
-    let read = crate::tree::properties::attributes::copy_string_attr_bounded_result(
-        element,
-        attribute,
-        deadline,
-        sinks.usage,
-    );
-    match read {
-        Ok(value) => Ok(complete_text(value, sinks.stats)),
-        Err(error) => degrade_transient_read(error, "child_label.text", sinks.stats),
+impl NameEvidenceSinks<'_> {
+    /// Reads one element for the text it lends to a name. An element the walk
+    /// is about to visit is asked for all the walk wants, so that it is asked
+    /// only once.
+    fn read(
+        &mut self,
+        element: &AXElement,
+        deadline: Deadline,
+    ) -> Result<NodeAttributeRead, agent_desktop_core::AdapterError> {
+        self.stats.semantic_reads.child_label_reads += 1;
+        let (requirements, arrays) = match self.ahead.as_deref() {
+            Some(ahead) => (ahead.requirements, ahead.arrays),
+            None => (
+                EvidenceRequirements {
+                    role: true,
+                    name: true,
+                    ..EvidenceRequirements::default()
+                },
+                BatchArrays {
+                    relations: false,
+                    children: true,
+                },
+            ),
+        };
+        let read = crate::tree::properties::element::fetch_node_attrs_with_status_for(
+            element,
+            requirements,
+            ValueReadMode::RoleFiltered,
+            arrays,
+            deadline,
+            self.usage,
+        );
+        record_attribute_read(self.stats, &read)?;
+        Ok(read)
+    }
+
+    fn keep(&mut self, element: &AXElement, read: NodeAttributeRead) {
+        if let Some(ahead) = self.ahead.as_deref_mut() {
+            ahead.keep(element, read);
+        }
     }
 }
 
-#[cfg(target_os = "macos")]
-fn push_static_text(
-    labels: &mut Vec<String>,
-    element: &AXElement,
-    deadline: Deadline,
-    sinks: &mut NameEvidenceSinks<'_>,
-) -> Result<bool, agent_desktop_core::AdapterError> {
-    sinks.stats.semantic_reads.child_label_reads += 1;
-    let read = crate::tree::properties::attributes::copy_value_typed_bounded_result(
-        element,
-        deadline,
-        sinks.usage,
-    );
-    let value = match read {
-        Ok(value) => value,
-        Err(error) => {
-            return degrade_transient_read(error, "child_label.value", sinks.stats)
-                .map(|(_, complete)| complete);
-        }
-    };
-    let (mut text, mut complete) = complete_text(value, sinks.stats);
+/// Adds the text an `AXStaticText` shows, or its title when it has no value.
+/// Returns whether everything that decides the text could be read. A secure
+/// field never lends its text.
+fn push_static_text(labels: &mut Vec<String>, read: &NodeAttributeRead) -> bool {
+    let known = |slot| !read.status.field_unknown(slot);
+    if read.attrs.subrole.as_deref() == Some("AXSecureTextField") {
+        return known(SUBROLE);
+    }
+    let mut complete = known(SUBROLE) && known(VALUE);
+    let mut text = read.attrs.value.clone();
     if text.is_none() && complete {
-        let (title, title_complete) = timed_string(element, "AXTitle", deadline, sinks)?;
-        text = title;
-        complete &= title_complete;
+        text = read.attrs.name_evidence.native_title.clone();
+        complete &= known(TITLE);
     }
-    if let Some(text) = text {
-        labels.push(text);
-    }
-    Ok(complete)
+    labels.extend(text);
+    complete
 }
 
-#[cfg(target_os = "macos")]
-fn degrade_transient_read(
-    error: i32,
-    phase: &str,
-    stats: &mut agent_desktop_core::LocatorStats,
-) -> Result<(Option<String>, bool), agent_desktop_core::AdapterError> {
-    if error == accessibility_sys::kAXErrorAPIDisabled {
-        return Err(crate::tree::query::read_error::semantic_read(error, phase));
-    }
-    stats.reads.health.cannot_complete +=
-        u64::from(error == accessibility_sys::kAXErrorCannotComplete);
-    stats.reads.health.native_read_failures += u64::from(
-        error != accessibility_sys::kAXErrorCannotComplete
-            && error != accessibility_sys::kAXErrorInvalidUIElement,
-    );
-    Ok((None, false))
-}
-
-fn complete_text(
-    value: Option<crate::tree::properties::bounded_string::BoundedString>,
-    stats: &mut agent_desktop_core::LocatorStats,
-) -> (Option<String>, bool) {
-    match value {
-        Some(value) if value.complete => (Some(value.value), true),
-        Some(_) => {
-            stats.traversal.limits.text_hits += 1;
-            (None, false)
-        }
-        None => (None, true),
-    }
-}
-
-#[cfg(target_os = "macos")]
 fn record_child_read(
     read: &crate::tree::query::child_read::ChildRead,
     stats: &mut agent_desktop_core::LocatorStats,

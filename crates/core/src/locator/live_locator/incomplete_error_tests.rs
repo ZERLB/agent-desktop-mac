@@ -12,6 +12,8 @@ fn resolution_with(stats: LocatorStats) -> LocatorResolution {
             complete: false,
             selection_complete: false,
             truncated: false,
+            rows_not_searched: 0,
+            changed_while_reading: 0,
             roles_present: vec!["button".to_owned()],
         },
     }
@@ -157,4 +159,37 @@ fn a_selected_match_behind_a_traversal_limit_is_not_retried() {
     assert_eq!(details["cause"], "traversal_limit");
     assert_eq!(details["retryable"], false);
     assert_eq!(suggestion, super::NARROW_THE_QUERY_SUGGESTION);
+}
+
+#[test]
+fn rows_left_unread_are_counted_and_more_time_helps_them() {
+    let mut stats = LocatorStats::default();
+    stats.traversal.limits.rows_read = 320;
+    stats.traversal.limits.rows_unread = 1_180;
+    stats.traversal.limits.child_count_changes = 2;
+    stats.reads.health.deadline_exhausted = 1;
+
+    let (message, suggestion, details) = error_parts(stats);
+
+    assert!(message.contains("320 rows"), "{message}");
+    assert!(message.contains("1180 more"), "{message}");
+    assert!(suggestion.contains("--timeout-ms"), "{suggestion}");
+    assert!(suggestion.contains("scroll the list"), "{suggestion}");
+    assert_eq!(details["cause"], "unread_rows");
+}
+
+#[test]
+fn a_window_rebuilt_under_the_search_is_not_short_of_time() {
+    let mut stats = LocatorStats::default();
+    stats.traversal.limits.child_count_changes = 2;
+    stats.traversal.limits.rows_read = 320;
+    stats.traversal.limits.rows_unread = 1_180;
+
+    let (message, suggestion, details) = error_parts(stats);
+
+    assert!(message.contains("kept changing this window"), "{message}");
+    assert!(suggestion.contains("--root @ref"), "{suggestion}");
+    assert!(!suggestion.contains("Raise --timeout-ms"), "{suggestion}");
+    assert_eq!(details["cause"], "window_changed");
+    assert_eq!(details["retryable"], false);
 }

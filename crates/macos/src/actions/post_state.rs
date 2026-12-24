@@ -129,6 +129,7 @@ fn read_live_observation_once(
             deadline,
             child_plan,
             include_relations: false,
+            ahead: None,
         },
     )?;
     usage.note_child_demand(read.child_read.total_count, &mut stats);

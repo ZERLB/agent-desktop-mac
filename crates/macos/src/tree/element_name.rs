@@ -32,6 +32,7 @@ pub(crate) fn resolve_element_name(
             deadline,
             child_plan,
             include_relations: false,
+            ahead: None,
         },
     )?;
     usage.note_child_demand(read.child_read.total_count, &mut stats);

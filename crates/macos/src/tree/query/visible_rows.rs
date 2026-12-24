@@ -10,6 +10,14 @@ use agent_desktop_core::Deadline;
 
 const ROW_CONTAINERS: [&str; 2] = ["AXTable", "AXOutline"];
 
+/// Rows from which a list that ran out of time is what the time was spent on,
+/// rather than one more part of a large window.
+const LONG_LIST: usize = 100;
+
+pub(super) fn is_long_list(role: Option<&str>, rows: usize) -> bool {
+    rows >= LONG_LIST && role.is_some_and(|role| ROW_CONTAINERS.contains(&role) || role == "AXList")
+}
+
 /// Where an `AXHeader` was proven to sit among the container's `AXChildren`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum HeaderSlot {
@@ -141,6 +149,8 @@ pub(crate) fn read(
         _ => shown.source_indices = ChildIndices::Contiguous(row_start),
     }
     shown.total_count = total_count;
+    shown.status.rows_unread = rows.total_count.saturating_sub(shown_rows) as u64;
+    shown.status.rows_read = shown_rows as u64;
     shown.status.attempts += rows.status.attempts + children.status.attempts + 2;
     Some(shown)
 }

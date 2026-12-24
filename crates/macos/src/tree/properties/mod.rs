@@ -18,6 +18,7 @@ pub(crate) mod grid_position;
 pub(crate) mod menu_shortcut;
 pub(crate) mod native_id;
 pub(crate) mod node_attr_states;
+pub(crate) mod node_attribute_batch;
 pub(crate) mod node_attribute_decode;
 pub(crate) mod node_attribute_fetch;
 pub(crate) mod node_attribute_metrics;

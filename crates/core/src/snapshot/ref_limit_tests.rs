@@ -63,6 +63,7 @@ fn snapshot_of(tree: AccessibilityNode) -> SnapshotResult {
         nodes_observed: 0,
         identity_unproven: None,
         refs_omitted: 0,
+        changes_while_reading: 0,
     }
 }
 

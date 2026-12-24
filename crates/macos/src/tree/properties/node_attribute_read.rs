@@ -9,6 +9,7 @@ pub(crate) struct NodeAttributeRead {
     pub(crate) status: NodeAttributeStatus,
     #[cfg(target_os = "macos")]
     pub(crate) relations: super::relations::RawNodeRelations,
+    pub(crate) children: crate::tree::query::batched_children::BatchedChildren,
 }
 
 impl NodeAttributeRead {
@@ -37,6 +38,18 @@ impl NodeAttributeRead {
             status,
             #[cfg(target_os = "macos")]
             relations: super::relations::RawNodeRelations::default(),
+            children: Default::default(),
         }
+    }
+
+    /// Whether every slot answered, so that asking the element again could only
+    /// repeat what this read already holds.
+    pub(crate) fn is_whole(&self) -> bool {
+        !self.metrics.deadline_exhausted
+            && !self.status.cannot_complete
+            && !self.status.invalid_element
+            && !self.status.api_disabled
+            && self.status.native_read_failures == 0
+            && self.status.text_truncations == 0
     }
 }
