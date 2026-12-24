@@ -67,7 +67,16 @@ and a larger `--timeout-ms` does not add the rest. A `--root` drill is never par
 On macOS a snapshot of an `AXTable` or `AXOutline` reads only the rows on screen. The container carries
 `"subtree_truncated": true` and `children_count` set to its total row count, and `data.complete` is `false`. Scroll the
 container and snapshot again to see other rows, or run `snapshot --root <table ref>`: a drill reads every row and is
-never partial. `find` also searches every row.
+never partial. `find` starts with the rows on screen and goes on to the others; see
+[Find result shape](#find-result-shape).
+
+An application can replace elements while a snapshot reads them, as a process table does when it sorts itself again. The
+snapshot then reads the window again, up to three times and within its timeout, and keeps the reading that lost
+nothing. When each one lost something, `data.complete` is `false` and the data says so:
+
+```json
+"changed_while_reading": { "changes": 2, "note": "The application replaced part of this window while it was read…" }
+```
 
 Version 2.1 replaces the 2.0 `error.retry_command` string with the structured
 `error.recovery` object and adds `error.disposition`. Consumers must select a
@@ -249,7 +258,7 @@ When a ref action returns `delivery_uncertain` with a post-action wait selector,
 - `focus-window` reports `not_delivered` (`retry: "safe"`) when two reads show the window already focused, and then sends nothing. Otherwise it reports `delivered_verified`: it returns `Ok` only after the OS reports the window focused on two consecutive reads.
 - `dismiss-notification` reports `delivered_verified`: the adapter returns `Ok` only after re-reading that the entry is gone from the surface.
 - `dismiss-all-notifications` derives `data.disposition` from each entry's own delivery evidence, not from counts: `not_delivered` (`retry: "safe"`) when nothing was found or every failure happened before anything was sent; `delivered_unverified` (`retry: "unsafe"`) when any entry's dispatch started; and `delivered_verified` (`retry: "unsafe"`) when every captured entry was dismissed or the remaining failures were all never dispatched. The `failures` list then names what a re-run still has to touch, and the retry stays unsafe because a re-run captures a fresh listing. An entry that vanished before its turn counts as dismissed.
-- A `TIMEOUT` from `find` and the other locator commands whose search could not prove its result carries `details.cause`: `deadline` (the search ran out of time; `details.retryable` is `true`), `unreadable_elements` (some native reads failed, so part of the tree is unknown; `details.retryable` is `false` for search kinds and `true` for selected-match hydration unless a traversal limit was hit), or `traversal_limit` (a fixed traversal limit was hit; `details.retryable` is `false`). When retrying cannot help, narrow the query with `--role` or `--name`, or run `snapshot`, which returns the readable part of the tree with `complete: false`.
+- A `TIMEOUT` from `find` and the other locator commands whose search could not prove its result carries `details.cause`: `deadline` (the search ran out of time; `details.retryable` is `true`), `unreadable_elements` (some native reads failed, so part of the tree is unknown; `details.retryable` is `false` for search kinds and `true` for selected-match hydration unless a traversal limit was hit), `traversal_limit` (a fixed traversal limit was hit; `details.retryable` is `false`), or, on macOS, `unread_rows` (a long list could not be read whole in time) and `window_changed` (the application kept replacing what the search was reading). When retrying cannot help, narrow the query with `--role` or `--name`, or run `snapshot`, which returns the readable part of the tree with `complete: false`.
 
 ## Cross-node relations
 
@@ -314,6 +323,20 @@ with `--limit N`, `total_matches` counts only the matches read and `truncated`
 is `true`. Refs from an early-stopped find are not proven unique over the whole
 window; each carries its element token, which re-identifies the element.
 Windows and Linux read the whole window.
+
+On macOS, a `find` that lists matches (`--first`, `--limit N` or neither) reads the rows on screen of a long table,
+outline or list first, and then every other row that fits in `--timeout-ms`. When it finds something and some rows stay
+unread, it answers with what it found, `truncated` is `true`, and these fields size the gap:
+
+```json
+"rows_not_searched": { "rows": 1496, "note": "A list in this window is too long to read whole in time…" },
+"changed_while_reading": { "changes": 1, "note": "The application replaced part of this window while it was read…" }
+```
+
+Each field appears only when there is something to report, and a match may be missing in the part it names. A larger
+`--timeout-ms` searches more rows; allow about 15 seconds for each thousand. When nothing is found and rows stay unread,
+or for `--count`, `--last` and `--nth`, which need every row, the answer is a `TIMEOUT` with `details.cause`
+`unread_rows` or `window_changed`.
 
 ## Element-at result shape
 
@@ -392,6 +415,8 @@ After the core resolver chooses the element, the platform adapter lands it, and 
 | `deadline` | The search ran out of time. Retry with a larger `--timeout-ms`. | `true` |
 | `unreadable_elements` | The search finished in time, but some native reads failed, so part of the tree is unknown. | `false` for search kinds (`locator_incomplete`, `locator_budget_limit`); `true` for selected-match hydration (`locator_selected_query_incomplete`, `locator_selected_evidence_incomplete`) unless a traversal limit was hit |
 | `traversal_limit` | A fixed traversal limit (node, edge, child, text or depth) was hit. More time does not help. | `false` |
+| `unread_rows` | macOS: a long list could not be read whole in time. The message says how many rows were read and how many were not. Raise `--timeout-ms`, or filter or scroll the list. | `false` |
+| `window_changed` | macOS: the application replaced elements during each attempt, so no reading was whole. More time does not help while it keeps doing so. Filter or scroll the list, or search a smaller region with `--root`. | `false` |
 
 When `details.retryable` is `false`, search a smaller region with `--root`, narrow the query with `--role` or `--name`, or run `snapshot`, which returns the readable part of the tree with `complete: false`. When `details.cause` is `unreadable_elements` on selected-match hydration without a traversal limit, run the command again. An exhausted operation deadline takes precedence over read failures, which take precedence over traversal limits. An incomplete result with no recorded cause is `unreadable_elements`. `details.query_stats` and the kind's additional fields carry the evidence. The disposition is `not_delivered`. A selector wait that expires preserves the locator's `kind` and `cause` in `details.last_error` under its `wait_timeout` error.
 
@@ -423,7 +448,7 @@ The 2.7 envelope keeps every current name. 2.0 is a future breaking release that
 | Absent value | Find emits null `ref_id`, null `value`, and empty `states`; status emits null `snapshot_id`, `ref_count`, `session_id` (a latest snapshot that was pruned or deleted reports null `snapshot_id` and `ref_count`; one that exists but cannot be read fails the command); wait --text emits null `ref`, `role`; snapshot omits absent node fields and empty arrays | Omit absent fields and empty arrays |
 | List wrapper | `{apps}` in list-apps; bare arrays in list-windows and list-displays; `{pid,surfaces}` in list-surfaces; `{count,notifications}` in list-notifications; `{sessions}` in session list | Named arrays: `apps`, `windows`, `displays`, `surfaces`, `notifications`, `sessions`; each wrapper has `complete`; surfaces also has `pid`, `process_instance` |
 | Counts | `count` in list-notifications, find --count, wait --text, and mouse-click; `total_matches` in find; `ref_count` in snapshot and status; `dismissed_count`, `failed_count` in dismiss-all-notifications; `event_count`, `total_events`, `returned_events` in trace export | `count` for a sibling array's length; find --count `total_matches`; wait --text `match_count`; mouse-click `click_count`; drop `event_count` |
-| Partial results | Conditional `complete:false`, `skipped` in list-apps; `complete`, conditional `truncated`, `nodes_observed` in snapshot; `truncated` in find and trace; no flag in list-windows | Always `complete`; `truncated` when cut |
+| Partial results | Conditional `complete:false`, `skipped` in list-apps; `complete`, conditional `truncated`, `nodes_observed`, `changed_while_reading` in snapshot; `truncated`, conditional `rows_not_searched`, `changed_while_reading` in find; `truncated` in trace; no flag in list-windows | Always `complete`; `truncated` when cut |
 | Timing | `elapsed_ms` in conditional waits, snapshot --wait-for, and batch; requested `waited_ms` in wait MS; `lease_hold_ms` in ref-action details; `created_at`, `ended_at` in session output | Measured `elapsed_ms` for every wait; session output `created_at_ms`, `ended_at_ms`; stored timestamps keep their names |
 | Wait success | `found` in menu, window, text, element, and event waits; `matched`, `condition` in notification waits; `matched_selector`, `gone`, `target_absent` for selector absence; snapshot fields for selector presence and --wait-for | `found` plus `condition`; keep `matched_selector` |
 | Event spelling | Input focus-changed emits `focus_changed_window`; other wait event kinds use underscores; event surfaces use `action_center`, while open-system-surface uses `action-center` | `focus_changed`; kebab-case surface names |

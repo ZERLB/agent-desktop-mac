@@ -44,6 +44,11 @@ The build takes about 2 GB. The folder you choose gets two programs, `agent-desk
 - Chrome and Edge opened in the background show their page, not only the tab strip.
 - In very long pages, `snapshot` returns what it read when time runs out, and `find` and `wait --text` reach the end. In a page with more elements than one snapshot can save, it returns the first ones, ready to use, and says how many it left out.
 
+**Long lists and windows that never stay still**
+
+- `find` in a list of 1,500 files answers in 0.2 s from the rows on screen and says how many it did not read. Before, it failed after 5 s. With more time it reads them all.
+- `snapshot` of a window that rebuilds its list, such as Activity Monitor, no longer comes out with rows missing: it reads it again.
+
 **Reading more for less**
 
 - `snapshot --text` gives one line for each element, with form errors, hints and open lists: about a quarter of the JSON.
