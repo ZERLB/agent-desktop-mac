@@ -5,6 +5,7 @@ use agent_desktop_core::{
 
 use super::deliver::{deliver_candidate, deliver_collection_candidate};
 use super::menu_open::{MenuOpenOutcome, menu_root};
+use super::offer_watch::{OfferWatch, offered};
 use super::select_menu_outcome::{failed_selection, needs_opening};
 use super::select_search::SelectSearch;
 use crate::system::process::process_identity::ProcessIdentity;
@@ -160,6 +161,7 @@ fn select_open_menu_item(
     web_control: Option<&AXElement>,
     deadline: Deadline,
 ) -> Result<bool, AdapterError> {
+    let mut offer = OfferWatch::start(std::time::Instant::now());
     loop {
         if !identity.still_matches()? {
             return Err(AdapterError::new(
@@ -167,9 +169,10 @@ fn select_open_menu_item(
                 "The target process changed while selecting a menu item",
             ));
         }
-        if let Some(menu) = menu_root(element, pid, deadline)?
+        let menu = menu_root(element, pid, deadline)?;
+        if let Some(menu) = &menu
             && let Some(candidate) =
-                find_named_descendant(&menu, value, deadline, SelectSearch::MenuItem)?
+                find_named_descendant(menu, value, deadline, SelectSearch::MenuItem)?
         {
             return if activate_menu_item(&candidate, deadline)? {
                 Ok(true)
@@ -177,10 +180,16 @@ fn select_open_menu_item(
                 wait_for_menu_to_close(element, pid, deadline)
             };
         }
-        if let Some(control) = web_control
+        if menu.is_none()
+            && let Some(control) = web_control
             && let Some(option) = super::select_web_list::open_list_item(control, value, deadline)?
         {
             return press_candidate(&option, deadline).map(|_| false);
+        }
+        if let Some(refusal) = offer.refusal(value, std::time::Instant::now(), || {
+            offered(menu.as_ref(), web_control, deadline)
+        }) {
+            return Err(refusal);
         }
         if deadline.is_expired() {
             return Err(deadline.timeout_error().with_details(serde_json::json!({

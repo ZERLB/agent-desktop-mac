@@ -17,8 +17,15 @@ pub(super) fn open_list_item(
     deadline: Deadline,
 ) -> Result<Option<AXElement>, AdapterError> {
     let instant = crate::tree::locator_deadline::remaining(deadline).map(|_| deadline)?;
-    if let Some(item) = linked_list_item(control, value, deadline) {
+    let named = linked_lists(control, instant);
+    if let Some(item) = named
+        .iter()
+        .find_map(|list| named_item(list, value, deadline))
+    {
         return Ok(Some(item));
+    }
+    if named.iter().any(|list| holds_options(list, instant)) {
+        return Ok(None);
     }
     let mut ancestor = parent(control, instant);
     for _ in 0..NEARBY_ANCESTORS {
@@ -36,16 +43,53 @@ pub(super) fn open_list_item(
     Ok(None)
 }
 
+/// The lists a web control opened: those it names or, while it says that its
+/// list is open, the nearest ones. Beside a closed control they may be anything.
+pub(super) fn own_lists(control: &AXElement, deadline: Deadline) -> Vec<AXElement> {
+    let named = linked_lists(control, deadline);
+    if !named.is_empty() || !super::select_web_option::is_expanded(control, deadline) {
+        return named;
+    }
+    let mut ancestor = parent(control, deadline);
+    for _ in 0..NEARBY_ANCESTORS {
+        let Some(current) = ancestor else {
+            break;
+        };
+        let lists = lists_under(&current, deadline);
+        if !lists.is_empty() {
+            return lists;
+        }
+        ancestor = parent(&current, deadline);
+    }
+    Vec::new()
+}
+
 /// Finds the option named `value` in a list the control itself names.
 pub(super) fn linked_list_item(
     control: &AXElement,
     value: &str,
     deadline: Deadline,
 ) -> Option<AXElement> {
-    crate::tree::surface_read::elements(control, "AXLinkedUIElements", deadline)
-        .unwrap_or_default()
+    linked_lists(control, deadline)
         .iter()
         .find_map(|list| named_item(list, value, deadline))
+}
+
+fn linked_lists(control: &AXElement, deadline: Deadline) -> Vec<AXElement> {
+    crate::tree::surface_read::elements(control, "AXLinkedUIElements", deadline).unwrap_or_default()
+}
+
+/// Whether `element` is a list with something in it. When the control names
+/// one, no other list of the page is searched: a table beside the control can
+/// take seconds to read.
+fn holds_options(element: &AXElement, deadline: Deadline) -> bool {
+    crate::tree::surface_read::string(element, "AXRole", deadline)
+        .ok()
+        .flatten()
+        .as_deref()
+        .is_some_and(is_list_role)
+        && crate::tree::surface_read::elements(element, "AXChildren", deadline)
+            .is_ok_and(|children| !children.is_empty())
 }
 
 fn named_item(list: &AXElement, value: &str, deadline: Deadline) -> Option<AXElement> {

@@ -13,6 +13,7 @@ pub(crate) mod native_menu;
 pub(crate) mod notification_center;
 pub(crate) mod observation_usage;
 pub(crate) mod off_space_windows;
+pub(crate) mod page_menu;
 pub(crate) mod properties;
 pub(crate) mod query;
 #[cfg(target_os = "macos")]

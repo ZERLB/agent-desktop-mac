@@ -359,7 +359,10 @@ fn menu_visible(
 }
 
 #[cfg(target_os = "macos")]
-fn displayed_menu(element: &AXElement, deadline: Deadline) -> Result<bool, AdapterError> {
+pub(super) fn displayed_menu(
+    element: &AXElement,
+    deadline: Deadline,
+) -> Result<bool, AdapterError> {
     if !has_role(element, "AXMenu", deadline)? {
         return Ok(false);
     }

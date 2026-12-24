@@ -10,6 +10,7 @@
 use agent_desktop_core::{AdapterError, Deadline, DeliverySemantics, ErrorCode};
 use std::time::{Duration, Instant};
 
+use super::offer_watch::{Offer, offered, refusal_details};
 use super::select_web_list::{linked_list_item, open_list_item};
 use crate::tree::AXElement;
 
@@ -62,6 +63,7 @@ pub(crate) fn select(
     let _keyboard =
         pid.and_then(|pid| crate::actions::web_keyboard::claim(element, pid, deadline).ok());
     let mut awake = None;
+    let mut seen = Offer::default();
     let option = first_offered(
         |opening| {
             if opening == Opening::FocusAwake {
@@ -72,30 +74,33 @@ pub(crate) fn select(
             }
             open(element, value, opening, deadline)
         },
-        |opening| wait_for_option(element, value, opening, deadline),
+        |opening| {
+            let option = wait_for_option(element, value, opening, deadline)?;
+            if option.is_none() && seen.is_empty() {
+                seen = offered(None, Some(element), deadline);
+            }
+            Ok(option)
+        },
     )?;
     let Some(option) = option else {
-        return Err(not_offered(value));
+        return Err(not_offered(value, &seen));
     };
     super::select_menu::prepare(&option, deadline)?;
     if !crate::actions::ax_helpers::try_ax_action_or_err(&option, "AXPress", deadline)? {
-        return Err(not_offered(value));
+        return Err(not_offered(value, &seen));
     }
     Ok(took_value(element, value, deadline))
 }
 
-fn not_offered(value: &str) -> AdapterError {
+fn not_offered(value: &str, seen: &Offer) -> AdapterError {
     AdapterError::new(
         ErrorCode::ActionFailed,
         "The page did not offer the requested option, so nothing was chosen",
     )
-    .with_details(serde_json::json!({
-        "kind": "option_not_offered",
-        "requested_chars": value.chars().count(),
-    }))
+    .with_details(refusal_details(value, seen))
     .with_disposition(DeliverySemantics::delivered_unverified())
     .with_suggestion(
-        "The control may hold the requested text without a choice. Snapshot it to read the options its list shows, then select one by its exact name; use 'set-value' for free text.",
+        "The control may hold the requested text without a choice. Select one of details.option_names by its exact name; without that list, snapshot the control to read the options it shows. Use 'set-value' for free text.",
     )
 }
 
@@ -154,7 +159,7 @@ fn open(
     }
 }
 
-fn is_expanded(element: &AXElement, deadline: Deadline) -> bool {
+pub(super) fn is_expanded(element: &AXElement, deadline: Deadline) -> bool {
     crate::tree::surface_read::boolean(element, "AXExpanded", deadline)
         .ok()
         .flatten()

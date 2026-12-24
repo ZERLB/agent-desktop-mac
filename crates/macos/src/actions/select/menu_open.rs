@@ -10,6 +10,11 @@ pub(super) fn menu_root(
     pid: i32,
     deadline: Deadline,
 ) -> Result<Option<AXElement>, AdapterError> {
+    if crate::tree::web_content::is_inside_web_area(element, deadline)
+        && let Some(menu) = crate::tree::page_menu::shown_beside_page(element, deadline)?
+    {
+        return Ok(Some(menu));
+    }
     if let Some(popup) = crate::actions::owned_menu::linked_popup(element, deadline)? {
         return Ok(Some(popup));
     }

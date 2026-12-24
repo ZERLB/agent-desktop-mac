@@ -1,4 +1,5 @@
 use super::{Opening, first_offered, not_offered};
+use crate::actions::select::offer_watch::Offer;
 use agent_desktop_core::{AdapterError, DeliverySemantics, ErrorCode};
 
 fn run(
@@ -77,7 +78,7 @@ fn an_error_after_a_delivered_opening_is_not_reported_as_undelivered() {
 
 #[test]
 fn an_option_the_page_never_offers_is_an_error_that_does_not_repeat_the_request() {
-    let error = not_offered("Atlantis");
+    let error = not_offered("Atlantis", &Offer::default());
 
     assert_eq!(error.code, ErrorCode::ActionFailed);
     assert_eq!(error.disposition, DeliverySemantics::delivered_unverified());

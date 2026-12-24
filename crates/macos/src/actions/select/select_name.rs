@@ -56,6 +56,21 @@ pub(crate) fn matches(
     is_named_target(element, &read.evidence, value, stats, deadline)
 }
 
+/// The label of `element` when it can be chosen, as [`matches`] compares it.
+pub(super) fn choosable_name(
+    element: &crate::tree::AXElement,
+    deadline: Deadline,
+) -> Result<Option<String>, AdapterError> {
+    let (read, _) = candidate_read(element, true, deadline)?;
+    let evidence = &read.evidence;
+    let label = [&evidence.name, &evidence.description]
+        .into_iter()
+        .find_map(|field| field.known().filter(|text| !text.trim().is_empty()));
+    Ok(label
+        .filter(|_| can_click(&evidence.ref_evidence.available_actions) == Some(true))
+        .cloned())
+}
+
 fn is_named_target(
     element: &crate::tree::AXElement,
     evidence: &LocatorEvidence,
@@ -184,13 +199,16 @@ fn name_verdict(evidence: &LocatorEvidence, value: &str) -> NameVerdict {
         })
 }
 
-fn decide(verdict: NameVerdict, actions: &LocatorField<Vec<String>>) -> Result<bool, AdapterError> {
-    let clickable = actions.known().map(|known| {
+fn can_click(actions: &LocatorField<Vec<String>>) -> Option<bool> {
+    actions.known().map(|known| {
         known
             .iter()
             .any(|action| action == agent_desktop_core::actions::capability::CLICK)
-    });
-    match (verdict, clickable) {
+    })
+}
+
+fn decide(verdict: NameVerdict, actions: &LocatorField<Vec<String>>) -> Result<bool, AdapterError> {
+    match (verdict, can_click(actions)) {
         (NameVerdict::Differs, _) => Ok(false),
         (NameVerdict::Match, Some(clickable)) => Ok(clickable),
         (NameVerdict::Match, None) => Err(incomplete("actions_unknown")),

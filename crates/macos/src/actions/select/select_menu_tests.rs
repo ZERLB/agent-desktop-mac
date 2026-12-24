@@ -86,19 +86,18 @@ fn select_chooses_from_its_own_open_menu_and_refuses_another_controls_menu_undel
 
 #[test]
 fn a_failed_select_claims_delivery_only_when_it_opened_the_menu() {
-    let not_found = || {
-        AdapterError::timeout("no item").with_details(serde_json::json!({
-            "kind": "select_menu_item_not_found",
-        }))
-    };
-    assert_eq!(
-        failed_selection(true, not_found()).disposition,
-        DeliverySemantics::delivered_unverified()
-    );
-    assert_eq!(
-        failed_selection(false, not_found()).disposition,
-        DeliverySemantics::not_delivered()
-    );
+    for kind in ["select_menu_item_not_found", "option_not_offered"] {
+        let not_found =
+            || AdapterError::timeout("no item").with_details(serde_json::json!({ "kind": kind }));
+        assert_eq!(
+            failed_selection(true, not_found()).disposition,
+            DeliverySemantics::delivered_unverified()
+        );
+        assert_eq!(
+            failed_selection(false, not_found()).disposition,
+            DeliverySemantics::not_delivered()
+        );
+    }
     let pressed = AdapterError::new(ErrorCode::ActionFailed, "press uncertain")
         .with_disposition(DeliverySemantics::uncertain());
     assert_eq!(

@@ -12,7 +12,7 @@ pub(super) fn failed_selection(opened_menu: bool, error: AdapterError) -> Adapte
         .as_ref()
         .and_then(|details| details.get("kind"))
         .and_then(serde_json::Value::as_str)
-        == Some("select_menu_item_not_found");
+        .is_some_and(|kind| matches!(kind, "select_menu_item_not_found" | "option_not_offered"));
     if item_not_found {
         error.with_disposition(DeliverySemantics::not_delivered())
     } else {
